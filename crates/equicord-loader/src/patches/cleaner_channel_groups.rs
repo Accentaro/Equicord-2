@@ -82,6 +82,8 @@ pub fn locate_cleaner_channel_groups(image: &Image) -> Result<LivePatchTarget, S
                 .filter_map(|site| image.function_bounds(site)),
         );
     }
+    bodies.sort_unstable();
+    bodies.dedup();
     for (fs, fe) in bodies {
         // Check for the `0x0029dc21` text/announcement/forum channel-type bitmask
         // (`movz wR, #0xdc21` + `movk wR, #0x29, lsl #16`).
