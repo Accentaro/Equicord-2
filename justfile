@@ -70,6 +70,17 @@ devkit binary:
 devkit binary:
     cargo run --release --manifest-path tools/equicord-devkit/Cargo.toml -- "{{ binary }}"
 
+# Report what every locator finds in the images EQUICORD_TEST_PE, EQUICORD_TEST_ELF and EQUICORD_TEST_MACHO name, into a folder
+[unix]
+[positional-arguments]
+report folder: bundle
+    mkdir -p -- "$1" && EQUICORD_REPORT="$(CDPATH= cd -- "$1" && pwd)" cargo test -p equicord-loader --lib report::locator_report -- --exact --test-threads=1
+
+# Report what every locator finds in the images EQUICORD_TEST_PE, EQUICORD_TEST_ELF and EQUICORD_TEST_MACHO name, into a folder
+[windows]
+report $folder: bundle
+    powershell -NoProfile -Command "$ErrorActionPreference = 'Stop'; $env:EQUICORD_REPORT = [IO.Path]::GetFullPath($env:folder); cargo test -p equicord-loader --lib report::locator_report -- --exact --test-threads=1; exit $LASTEXITCODE"
+
 # Run clippy
 lint: bundle
     cargo clippy --workspace --all-targets -- -D warnings
