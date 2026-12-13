@@ -3,6 +3,11 @@ on:
     schedule:
         - cron: "23 5 * * *"
     workflow_dispatch:
+        inputs:
+            strict:
+                description: Fail the run on any change against the pins (a pin that differs, a new refusal, a panic, a timeout or a locator left unrun). A new Discord build fails until it has pins of its own.
+                type: boolean
+                default: false
 permissions:
     contents: read
 concurrency:
@@ -36,11 +41,13 @@ jobs:
                   fi
 
     Images:
-        name: Locator tests on the newest images
+        name: Locator tests and report on the newest images
         needs: Secret
         if: needs.Secret.outputs.present == 'true'
         runs-on: windows-latest
-        timeout-minutes: 60
+        timeout-minutes: 90
+        env:
+            EQUICORD_REPORT_STRICT: ${{ inputs.strict && '1' || '' }}
 
         steps:
             - name: Checkout repository
@@ -75,9 +82,31 @@ jobs:
               working-directory: tools/equicord-images
               run: cargo build --release --locked
 
-            - name: Fetch the newest images and run the locator tests
+            - name: Fetch the newest images and run the locator tests and report
               working-directory: tools/equicord-images
+              timeout-minutes: 80
               env:
                   EQUICORD_IMAGES_MANIFEST_URL: ${{ secrets.EQUICORD_IMAGES_MANIFEST_URL }}
                   EQUICORD_SURVEY_PINS: "1"
+                  EQUICORD_REPORT: ${{ runner.temp }}/locator-report
               run: ./target/release/equicord-images
+
+            - name: Write the locator report to the job summary
+              if: always()
+              shell: bash
+              env:
+                  EQUICORD_REPORT: ${{ runner.temp }}/locator-report
+              run: |
+                  if [ -f "$EQUICORD_REPORT/locator-report.md" ]; then
+                      cat "$EQUICORD_REPORT/locator-report.md" >> "$GITHUB_STEP_SUMMARY"
+                  else
+                      echo "The locator report was not written." >> "$GITHUB_STEP_SUMMARY"
+                  fi
+
+            - name: Upload the locator report
+              if: always()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: locator-report
+                  path: ${{ runner.temp }}/locator-report
+                  if-no-files-found: warn
