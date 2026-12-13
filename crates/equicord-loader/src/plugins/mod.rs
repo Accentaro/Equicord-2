@@ -152,18 +152,27 @@ pub fn setting_keys() -> Vec<(String, Literal)> {
     keys
 }
 
+pub(crate) static NATIVE: &[&Plugin] = &[
+    &notrack::PLUGIN,
+    &settings::PLUGIN,
+    #[cfg(any(windows, target_os = "macos"))]
+    &devtools::PLUGIN,
+    #[cfg(windows)]
+    &equicord_toolbox::PLUGIN,
+    &build_expiry::PLUGIN,
+    &crate::plugin_api::badges::plugin::PLUGIN,
+];
+
 pub fn register_native() {
     natives::register_os();
     crate::api::settings_model::on_change(header_bar_setting_changed);
     crate::api::settings_model::on_change(crate::plugin_api::extensions::on_setting_changed);
-    register(&notrack::PLUGIN);
-    settings::register();
-    #[cfg(any(windows, target_os = "macos"))]
-    register(&devtools::PLUGIN);
+    settings::watch();
     #[cfg(windows)]
-    equicord_toolbox::register();
-    register(&build_expiry::PLUGIN);
-    register(&crate::plugin_api::badges::plugin::PLUGIN);
+    equicord_toolbox::prepare();
+    for plugin in NATIVE {
+        register(plugin);
+    }
 }
 
 #[cfg(test)]

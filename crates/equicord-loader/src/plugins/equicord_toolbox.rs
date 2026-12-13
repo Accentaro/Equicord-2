@@ -63,9 +63,8 @@ enum Page {
 static PAGE: Mutex<Option<Page>> = Mutex::new(None);
 static QUERY: Mutex<String> = Mutex::new(String::new());
 
-pub(crate) fn register() {
+pub(crate) fn prepare() {
     crate::components::artwork::add(ICON, &include_bytes!("../assets/toolbox.svg")[..]);
-    plugins::register(&PLUGIN);
     settings_model::on_change(|key| {
         if key == "plugins.EquicordToolbox.enabled" && !PLUGIN.enabled() {
             dismiss();

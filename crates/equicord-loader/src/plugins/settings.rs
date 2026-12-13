@@ -66,7 +66,6 @@ fn on_setting_changed(key: &str) {
     }
 }
 
-pub fn register() {
+pub fn watch() {
     settings_model::on_change(on_setting_changed);
-    crate::plugins::register(&PLUGIN);
 }
