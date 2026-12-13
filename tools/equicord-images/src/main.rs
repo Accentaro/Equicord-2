@@ -31,7 +31,7 @@ const USAGE: &str = "\
 Usage: equicord-images [--env] [--repo <path>] [<target>...] [-- <test args>...]
 
 Fetches the newest Phoenix image of each target into phoenix-images/, validates the archive and runs
-`cargo test -p equicord-loader -- --test-threads=1` with EQUICORD_TEST_PE, EQUICORD_TEST_ELF and
+`cargo test --profile images -p equicord-loader -- --test-threads=1` with EQUICORD_TEST_PE, EQUICORD_TEST_ELF and
 EQUICORD_TEST_MACHO pointing at them.
 
   <target>       win-x64, linux-x64, osx-arm64 (the default), or another platform and arch pair
@@ -524,7 +524,15 @@ fn test_command(repo: &Path, images: &[Image], test_args: &[OsString]) -> Comman
     let mut command = Command::new(cargo);
     command
         .current_dir(repo)
-        .args(["test", "-p", "equicord-loader", "--", "--test-threads=1"])
+        .args([
+            "test",
+            "--profile",
+            "images",
+            "-p",
+            "equicord-loader",
+            "--",
+            "--test-threads=1",
+        ])
         .args(test_args)
         .stdout(Stdio::piped());
     for (name, _) in std::env::vars_os() {
@@ -979,6 +987,15 @@ mod tests {
         assert!(
             envs.contains(&("EQUICORD_TEST_ELF".as_ref(), Some("/images/discord-phoenix".as_ref()))),
             "{envs:?}"
+        );
+        let args: Vec<&std::ffi::OsStr> = command.get_args().collect();
+        let profile = args.windows(2).position(|pair| pair == ["--profile", "images"]);
+        let test_args = args.iter().position(|&arg| arg == "--");
+        assert!(
+            profile
+                .zip(test_args)
+                .is_some_and(|(profile, test_args)| profile < test_args),
+            "{args:?}"
         );
     }
 

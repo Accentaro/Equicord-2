@@ -40,7 +40,7 @@ cargo run --release
 ```
 
 That fetches Windows x64, Linux x64 and macOS arm64, then runs
-`cargo test -p equicord-loader -- --test-threads=1` in the repository root with
+`cargo test --profile images -p equicord-loader -- --test-threads=1` in the repository root with
 `EQUICORD_TEST_PE`, `EQUICORD_TEST_ELF` and `EQUICORD_TEST_MACHO` set to the
 three binaries. Any `EQUICORD_TEST_*` already in your shell is cleared for that
 run, so an image the tool could not fetch is reported as not fetched instead of
