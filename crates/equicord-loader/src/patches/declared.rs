@@ -605,6 +605,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn every_pinned_find_is_declared_by_a_builtin() {
+        let builtins = crate::bridge::builtins().unwrap_or_else(|error| panic!("{error}"));
+        for (find, scope) in super::PINNED {
+            assert!(
+                builtins
+                    .iter()
+                    .flat_map(|builtin| &builtin.patches)
+                    .any(|patch| patch["find"] == find),
+                "{scope} pins a find no built-in plugin declares: {find}"
+            );
+        }
+    }
+
     // The branch before the gate screen's load; a new branch in between would be
     // picked silently, so the sites are pinned here.
     #[test]
