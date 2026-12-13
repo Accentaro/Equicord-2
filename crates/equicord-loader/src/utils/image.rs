@@ -1146,36 +1146,15 @@ impl Image {
         let Some(rva) = target.checked_sub(self.base).filter(|&rva| rva < self.size) else {
             return Vec::new();
         };
-        let (query, slot) = match kind {
-            Reference::Load => (Query::Lea(rva as u32), &self.index.loads),
-            Reference::Call => (Query::Call(rva as u32), &self.index.calls),
-            Reference::Indirect => (Query::Indirect(rva as u32), &self.index.indirect),
+        let query = match kind {
+            Reference::Load => Query::Lea(rva as u32),
+            Reference::Call => Query::Call(rva as u32),
+            Reference::Indirect => Query::Indirect(rva as u32),
         };
         if let Some(hits) = self.recall(&query) {
             return hits.into_iter().filter(|&site| keep(site)).take(max).collect();
         }
-        let table = {
-            let guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(existing) = guard.as_ref() {
-                existing.clone()
-            } else {
-                drop(guard);
-                let rva = |to: usize| to.checked_sub(self.base).filter(|&to| to < self.size);
-                let mut entries = 0;
-                self.scan(kind, |_, to| entries += usize::from(rva(to).is_some()));
-                let mut built = Vec::with_capacity(entries);
-                self.scan(kind, |site, to| {
-                    if let Some(to) = rva(to) {
-                        built.push((to as u64) << 32 | (site - self.base) as u64);
-                    }
-                });
-                built.sort_unstable();
-                built.dedup();
-                let arc = Arc::new(built);
-                let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
-                guard.get_or_insert_with(|| arc.clone()).clone()
-            }
-        };
+        let table = self.table(kind);
         let from = table.partition_point(|&entry| entry >> 32 < rva as u64);
         let to = table.partition_point(|&entry| entry >> 32 <= rva as u64);
         let sites = table[from..to].iter().map(|&entry| self.base + (entry as u32) as usize);
@@ -1185,6 +1164,33 @@ impl Image {
         let all: Vec<usize> = sites.collect();
         self.remember(query, &all);
         all.into_iter().filter(|&site| keep(site)).collect()
+    }
+
+    fn table(&self, kind: Reference) -> Arc<Vec<u64>> {
+        let slot = match kind {
+            Reference::Load => &self.index.loads,
+            Reference::Call => &self.index.calls,
+            Reference::Indirect => &self.index.indirect,
+        };
+        let guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(existing) = guard.as_ref() {
+            return existing.clone();
+        }
+        drop(guard);
+        let rva = |to: usize| to.checked_sub(self.base).filter(|&to| to < self.size);
+        let mut entries = 0;
+        self.scan(kind, |_, to| entries += usize::from(rva(to).is_some()));
+        let mut built = Vec::with_capacity(entries);
+        self.scan(kind, |site, to| {
+            if let Some(to) = rva(to) {
+                built.push((to as u64) << 32 | (site - self.base) as u64);
+            }
+        });
+        built.sort_unstable();
+        built.dedup();
+        let arc = Arc::new(built);
+        let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.get_or_insert_with(|| arc.clone()).clone()
     }
 
     // Every `lea reg, [rip + disp]` whose effective address is `target`. On arm64 every `adr`, and
@@ -1432,7 +1438,7 @@ impl Image {
         const LC_DYSYMTAB: usize = 0xb;
         const LC_SEGMENT_64: usize = 0x19;
         const S_NON_LAZY_SYMBOL_POINTERS: usize = 6;
-        if self.read(self.base, 4) != Some(&0xfeedfacfu32.to_le_bytes()[..]) {
+        if !self.macho() {
             return None;
         }
         let int = |offset: usize, len: usize| -> Option<usize> {
@@ -1563,46 +1569,51 @@ impl Image {
         self.function_bounds(addr).map(|(start, _)| start)
     }
 
+    fn macho(&self) -> bool {
+        self.read(self.base, 4) == Some(&0xfeedfacfu32.to_le_bytes()[..])
+    }
+
+    fn function_starts(&self, start: usize, len: usize) -> Arc<Vec<u32>> {
+        let guard = self.index.functions.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(existing) = guard.as_ref() {
+            return existing.clone();
+        }
+        drop(guard);
+        let (mut out, mut function, mut delta, mut shift) = (Vec::new(), 0usize, 0usize, 0u32);
+        for &byte in self.read(self.base + start, len).unwrap_or_default() {
+            if shift >= 64 {
+                break;
+            }
+            let Some(part) = ((byte & 0x7f) as usize).checked_shl(shift) else {
+                break;
+            };
+            delta |= part;
+            shift += 7;
+            if byte & 0x80 == 0 {
+                if delta == 0 {
+                    break;
+                }
+                let Some(next) = function.checked_add(delta) else {
+                    break;
+                };
+                function = next;
+                let Ok(off) = u32::try_from(function) else {
+                    break;
+                };
+                out.push(off);
+                (delta, shift) = (0, 0);
+            }
+        }
+        out.shrink_to_fit();
+        let arc = Arc::new(out);
+        let mut guard = self.index.functions.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.get_or_insert_with(|| arc.clone()).clone()
+    }
+
     pub fn function_bounds(&self, addr: usize) -> Option<(usize, usize)> {
         let (start, len) = self.unwind?;
-        if self.read(self.base, 4) == Some(&0xfeedfacfu32.to_le_bytes()[..]) {
-            let starts = {
-                let guard = self.index.functions.lock().unwrap_or_else(PoisonError::into_inner);
-                if let Some(existing) = guard.as_ref() {
-                    existing.clone()
-                } else {
-                    drop(guard);
-                    let (mut out, mut function, mut delta, mut shift) = (Vec::new(), 0usize, 0usize, 0u32);
-                    for &byte in self.read(self.base + start, len).unwrap_or_default() {
-                        if shift >= 64 {
-                            break;
-                        }
-                        let Some(part) = ((byte & 0x7f) as usize).checked_shl(shift) else {
-                            break;
-                        };
-                        delta |= part;
-                        shift += 7;
-                        if byte & 0x80 == 0 {
-                            if delta == 0 {
-                                break;
-                            }
-                            let Some(next) = function.checked_add(delta) else {
-                                break;
-                            };
-                            function = next;
-                            let Ok(off) = u32::try_from(function) else {
-                                break;
-                            };
-                            out.push(off);
-                            (delta, shift) = (0, 0);
-                        }
-                    }
-                    out.shrink_to_fit();
-                    let arc = Arc::new(out);
-                    let mut guard = self.index.functions.lock().unwrap_or_else(PoisonError::into_inner);
-                    guard.get_or_insert_with(|| arc.clone()).clone()
-                }
-            };
+        if self.macho() {
+            let starts = self.function_starts(start, len);
             let i = starts
                 .partition_point(|&function| self.base + function as usize <= addr)
                 .checked_sub(1)?;
