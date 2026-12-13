@@ -8,6 +8,8 @@ use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report, Target};
 use crate::plugin_api::collapsible_menu;
 use crate::plugin_api::extensions::{self, ExtensionEntry};
 use crate::utils::arguments::{self, Abi};
@@ -17,7 +19,20 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "chat_bar",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.chatButtons", "ui.chatBox"]), report),
 };
+
+#[cfg(test)]
+fn report(image: &Image, _: Target) -> crate::features::Located {
+    let row = action_row(image)?;
+    Ok(vec![
+        Found::new("entry", row.render),
+        Found::new("caller", row.caller),
+        Found::new("action_row", row.site),
+        Found::new("append", row.append),
+    ])
+}
 
 static ACTIONS_HOVERED: AtomicBool = AtomicBool::new(false);
 static ACTIONS_VIEW: AtomicU64 = AtomicU64::new(0);

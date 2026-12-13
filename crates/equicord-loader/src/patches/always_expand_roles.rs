@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::locate::functions_referencing;
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments::forwards;
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
@@ -11,6 +13,15 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "always_expand_roles",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["AlwaysExpandRoles"]), |image, _| {
+        let targets = locate(image)?;
+        hookable(image, &targets)?;
+        Ok(vec![
+            Found::new("visible", targets.visible),
+            Found::new("toggle", targets.toggle),
+        ])
+    }),
 };
 
 static VISIBLE_TRAMP: AtomicUsize = AtomicUsize::new(0);

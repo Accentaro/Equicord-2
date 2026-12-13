@@ -4,12 +4,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::locate::{address_loads, functions_referencing};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Image, Slots};
 
 pub const FEATURE: Feature = Feature {
     name: "color_sighted",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["ColorSighted"]), |image, _| {
+        let target = locate_color_sighted(image)?;
+        hookable(image, target)?;
+        Ok(vec![Found::new("status_morph_geometry", target)])
+    }),
 };
 
 static COLOR_SIGHTED_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -135,15 +143,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locates_the_x86_sites() {
+    fn locates_status_morph_geometry() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
             let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            if image.arm64 {
-                continue;
-            }
             let at = |address: usize| Address(address - image.base);
             let mut pins = Pins::open(&image, "color_sighted");
             pins.pin("status_morph_geometry", locate_color_sighted(&image).ok().map(at));

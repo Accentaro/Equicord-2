@@ -7,6 +7,8 @@ use iced_x86::Mnemonic;
 use super::locate::{OUTSIDE_CALLS, last_external_b, read_u32, x86_body, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Image, SMALL_CALLEE_MAX_BYTES, Slots};
@@ -14,6 +16,10 @@ use crate::utils::image::{Image, SMALL_CALLEE_MAX_BYTES, Slots};
 pub const FEATURE: Feature = Feature {
     name: "blur_nsfw",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["BlurNSFW"]), |image, _| {
+        Ok(vec![Found::new("pick_obscure_reason", locate_blur_nsfw(image)?)])
+    }),
 };
 
 static BLUR_NSFW_TRAMP: AtomicUsize = AtomicUsize::new(0);

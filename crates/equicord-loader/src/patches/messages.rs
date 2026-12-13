@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use crate::api::gateway::{self, Verdict};
 use crate::api::rest;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Report};
 use crate::log;
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::hook::Hook;
@@ -23,6 +25,17 @@ use crate::utils::intern::Interner;
 pub const FEATURE: Feature = Feature {
     name: "messages",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(crate::features::MESSAGES.plugins, |image, _| {
+        let (poll, create, _) = locate(image)?;
+        outbox(image)?;
+        rest::resolve(image).map_err(|err| format!("messages: {err}"))?;
+        Ok(vec![
+            Found::new("send.poll", poll),
+            Found::new("send.create_message", create),
+        ])
+    })
+    .on(crate::features::MESSAGES.runs_on),
 };
 
 static POLL: AtomicUsize = AtomicUsize::new(0);

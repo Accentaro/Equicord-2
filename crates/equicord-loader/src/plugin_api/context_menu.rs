@@ -18,6 +18,8 @@ use crate::api::SharedString;
 use crate::bridge;
 use crate::components::gpui;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 #[cfg(target_arch = "aarch64")]
 use crate::log;
 use crate::plugin_api::extensions;
@@ -28,6 +30,24 @@ use crate::utils::image::{Bounded, Callees, Follow, Image, Own};
 pub const FEATURE: Feature = Feature {
     name: "context_menu",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.contextMenus"]), |image, _| {
+        if image.arm64 {
+            let targets = locate(image)?;
+            return Ok(vec![
+                Found::new("rows.from_entries", targets.menu_from_entries),
+                Found::new("rows.grow_one", targets.grow_one),
+                Found::new("rows.menu_item_new", targets.menu_item_new),
+            ]);
+        }
+        let message = locate_builders_x86(image)[0].1.clone()?;
+        let (grow_one, menu_item_new, _) = locate_rows_x86(image, message)?;
+        Ok(vec![
+            Found::new("builders.message", message),
+            Found::new("rows.grow_one", grow_one),
+            Found::new("rows.menu_item_new", menu_item_new),
+        ])
+    }),
 };
 
 const ENTRY_LIMIT: usize = 0x400;

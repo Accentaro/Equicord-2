@@ -6,6 +6,8 @@ use iced_x86::{Mnemonic, OpKind};
 use super::locate::{functions_referencing, read_u32, x86_body, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
@@ -13,6 +15,10 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "disable_call_idle",
     attach: Attach::line(install).group("native_plugins"),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["DisableCallIdle"]), |image, _| {
+        Ok(vec![Found::new("arm_idle_timer", locate_disable_call_idle(image)?)])
+    }),
 };
 
 static CALL_IDLE_TRAMP: AtomicUsize = AtomicUsize::new(0);

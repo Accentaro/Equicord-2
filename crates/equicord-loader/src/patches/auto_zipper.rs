@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::locate::{functions_referencing, read_u32, x86_code, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Plugins, Report};
 use crate::log;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
@@ -16,6 +18,15 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "auto_zipper",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["AutoZipper"]), |image, _| {
+        let found = locate(image)?;
+        Ok(vec![
+            crate::features::Found::new("stage", found.stage),
+            crate::features::Found::new("add", found.add),
+            crate::features::Found::new("drop", found.dropped),
+        ])
+    }),
 };
 
 const EXTENSIONS: &str = ".psd,.blend,.exe,.dmg,.app,.apk,.iso";

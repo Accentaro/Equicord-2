@@ -15,6 +15,8 @@ use crate::api::SharedString;
 use crate::components::gpui::{self, Div, Gpui};
 use crate::components::theme_engine::hsl_to_rgba_u32;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::patches::better_activities::{self, Child};
 use crate::patches::{clickable_roles, force_owner_crown};
 use crate::utils::arguments;
@@ -24,10 +26,21 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "member_list_decorators",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["memberListDecorators"]), |image, _| {
+        let (member, dm) = match (member_target(image), dm_target(image)) {
+            (Err(member), Err(dm)) => return Err(format!("{member} and {dm}").into()),
+            (member, dm) => (member.ok(), dm.ok()),
+        };
+        Ok(vec![
+            Found::maybe("name", member.map(|targets| targets.name)),
+            Found::maybe("tooltip", member.map(|targets| targets.tooltip)),
+            Found::maybe("dm_name", dm),
+        ])
+    }),
 };
 
 const NAME_ARGUMENTS: usize = 6;
-#[cfg(target_arch = "x86_64")]
 const DM_ARGUMENTS: usize = 14;
 const GAP: f32 = 4.0;
 const FONT_SIZE: f32 = 12.0;
@@ -338,9 +351,33 @@ core::arch::global_asm!(
     post = sym eq_dm_name_post,
 );
 
-fn install_member(image: &Image) -> Result<usize, String> {
+fn member_target(image: &Image) -> Result<Targets, String> {
     let targets = locate_member(image)?;
     arguments::forwards(image, targets.name, NAME_ARGUMENTS).map_err(|refusal| refusal.describe("name builder"))?;
+    Ok(targets)
+}
+
+fn dm_target(image: &Image) -> Result<usize, String> {
+    let target = locate_dm(image)?;
+    if image.arm64 {
+        return Ok(target);
+    }
+    // The check cannot follow an array the Linux build indexes on its stack, which the spare words make up for.
+    match arguments::forwards(image, target, DM_ARGUMENTS) {
+        Err(refusal)
+            if !matches!(
+                refusal,
+                arguments::Refusal::Fewer { .. } | arguments::Refusal::IndexedStackRead(_)
+            ) =>
+        {
+            Err(refusal.describe("DM name builder"))
+        }
+        _ => Ok(target),
+    }
+}
+
+fn install_member(image: &Image) -> Result<usize, String> {
+    let targets = member_target(image)?;
     let _ = TOOLTIP.set(targets.tooltip);
     // SAFETY: the name builder takes what the detour passes on and returns its element in a register.
     let hook = unsafe { Hook::install(targets.name, name_detour as *const () as usize, &NAME_TRAMP) }?;
@@ -349,17 +386,7 @@ fn install_member(image: &Image) -> Result<usize, String> {
 }
 
 fn install_dm(image: &Image) -> Result<usize, String> {
-    let target = locate_dm(image)?;
-    // The check cannot follow an array the Linux build indexes on its stack, which the spare words make up for.
-    #[cfg(target_arch = "x86_64")]
-    if let Err(refusal) = arguments::forwards(image, target, DM_ARGUMENTS)
-        && !matches!(
-            refusal,
-            arguments::Refusal::Fewer { .. } | arguments::Refusal::IndexedStackRead(_)
-        )
-    {
-        return Err(refusal.describe("DM name builder"));
-    }
+    let target = dm_target(image)?;
     #[cfg(target_arch = "x86_64")]
     let detour = dm_detour as *const () as usize;
     #[cfg(target_arch = "aarch64")]

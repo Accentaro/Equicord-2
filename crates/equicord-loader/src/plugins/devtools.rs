@@ -17,8 +17,12 @@ use std::time::Duration;
 #[cfg(windows)]
 use iced_x86::{Code, Decoder, DecoderOptions, Mnemonic, OpKind, Register};
 
+#[cfg(all(test, any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+use crate::features::Platform;
 #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
 use crate::features::{Attach, Feature};
+#[cfg(all(test, any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+use crate::features::{Found, Missed, Report, Target};
 use crate::plugins::{Dev, Plugin};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64::{self, Ins};
@@ -31,7 +35,42 @@ use crate::utils::image::{Survivors, choose};
 pub const FEATURE: Feature = Feature {
     name: "devtools",
     attach: Attach::line(enable).when(|| PLUGIN.enabled()),
+    #[cfg(test)]
+    report: Report::new(crate::features::DEVTOOLS.plugins, report).on(crate::features::DEVTOOLS.runs_on),
 };
+
+#[cfg(all(test, any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+fn report(image: &Image, target: Target) -> crate::features::Located {
+    match target.platform {
+        #[cfg(windows)]
+        Platform::Windows => {
+            let sites = locate(image)?;
+            Ok(vec![
+                Found::new("render_branch", sites.render_je),
+                Found::new("getter", sites.getter),
+                Found::maybe("resolver", sites.resolver),
+            ])
+        }
+        #[cfg(target_arch = "aarch64")]
+        Platform::Macos => {
+            let (readiness, getter, resolver) = locate_arm64(image)?;
+            Ok(vec![
+                Found::new("readiness", readiness),
+                Found::new("getter", getter),
+                Found::new("resolver", resolver),
+            ])
+        }
+        #[cfg(not(windows))]
+        Platform::Windows => Err(Missed::NotBuilt(NOT_BUILT)),
+        #[cfg(not(target_arch = "aarch64"))]
+        Platform::Macos => Err(Missed::NotBuilt(NOT_BUILT)),
+        Platform::Linux => Err(Missed::NotBuilt(NOT_BUILT)),
+    }
+}
+
+#[cfg(all(test, any(windows, all(target_os = "macos", target_arch = "aarch64"))))]
+const NOT_BUILT: &str =
+    "Its locator for this image is built only on Windows hosts for Windows and on arm64 hosts for macOS.";
 
 pub static PLUGIN: Plugin = define_plugin! {
     name: "DevTools",

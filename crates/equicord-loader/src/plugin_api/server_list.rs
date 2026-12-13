@@ -18,6 +18,8 @@ use crate::components::gpui::locate::{abi, branch_target};
 use crate::components::gpui::{self, Gpui, SharedString};
 use crate::components::plugin_modal::{RED, parse_color};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments;
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::image::Image;
@@ -25,6 +27,18 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "server_list",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.serverList"]), |image, _| {
+        let item = entry(image, b"rail-home", ITEM_ARGUMENTS);
+        let add = entry(image, b"rail-add-menu", ADD_ARGUMENTS);
+        if let (Err(item), Err(add)) = (&item, &add) {
+            return Err(format!("rail item renderer: {item}, add button: {add}").into());
+        }
+        Ok(vec![
+            Found::maybe("item_renderer", item.ok()),
+            Found::maybe("renderer", add.ok()),
+        ])
+    }),
 };
 
 static ITEM_TRAMP: AtomicUsize = AtomicUsize::new(0);

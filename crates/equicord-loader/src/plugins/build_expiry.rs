@@ -1,12 +1,16 @@
 use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
-use crate::features::{Attach, Feature};
+use crate::features::{Attach, Feature, Platform, Target};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugins::{Dev, Plugin};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::image::{Image, Survivors, choose};
 
+const NAME: &str = "NoBuildExpiry";
+
 pub static PLUGIN: Plugin = define_plugin! {
-    name: "NoBuildExpiry",
+    name: NAME,
     description: "Keep using this Discord build after it expires.",
     authors: &[Dev { name: "thororen", id: 848339671629299742 }],
     tags: &["Utility"],
@@ -17,25 +21,31 @@ pub static PLUGIN: Plugin = define_plugin! {
 pub const FEATURE: Feature = Feature {
     name: "build_expiry",
     attach: Attach::line(disable).silent().when(|| PLUGIN.enabled()),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&[NAME]), |image, target| {
+        Ok(vec![Found::new("state", locate(image, target.platform)?.0)])
+    }),
 };
 
 const EXPIRY: u64 = 0x4819_0800;
 const NAG: u64 = 0x240C_8400;
-#[cfg(windows)]
-const ARG: Register = Register::RCX;
-#[cfg(windows)]
-const WINDOW: usize = 0x800;
-#[cfg(target_os = "linux")]
-const ARG: Register = Register::RDI;
-#[cfg(target_os = "linux")]
-const WINDOW: usize = 0x120;
-#[cfg(target_os = "macos")]
-const ARG: Register = Register::RDI;
-#[cfg(target_os = "macos")]
-const WINDOW: usize = 0x400;
+fn argument(platform: Platform) -> Register {
+    match platform {
+        Platform::Windows => Register::RCX,
+        Platform::Linux | Platform::Macos => Register::RDI,
+    }
+}
 
-pub fn disable(image: &Image) -> String {
-    let (state, never) = match locate(image, ARG) {
+fn window(platform: Platform) -> usize {
+    match platform {
+        Platform::Windows => 0x800,
+        Platform::Linux => 0x120,
+        Platform::Macos => 0x400,
+    }
+}
+
+fn disable(image: &Image) -> String {
+    let (state, never) = match locate(image, Target::HOST.platform) {
         Ok(found) => found,
         Err(error) => return error,
     };
@@ -49,10 +59,11 @@ pub fn disable(image: &Image) -> String {
 }
 
 // The expiry state fn shares its callers with the build_expiry.rs column 49 fn, on Linux through the GOT.
-fn locate(image: &Image, arg: Register) -> Result<(usize, Vec<u8>), String> {
+fn locate(image: &Image, platform: Platform) -> Result<(usize, Vec<u8>), String> {
     if image.arm64 {
         return locate_arm64(image);
     }
+    let arg = argument(platform);
     let functions = image.functions_at_column(b"build_expiry.rs", 49);
     let sibling = choose(functions, Survivors::One, |(start, _)| Ok(start)).named("build expiry: anchor")?;
 
@@ -83,7 +94,7 @@ fn locate(image: &Image, arg: Register) -> Result<(usize, Vec<u8>), String> {
         let next = targets.get(i + 1).copied().unwrap_or(usize::MAX);
         let end = image
             .function_bounds(target)
-            .map_or(target.saturating_add(WINDOW).min(next), |(_, end)| end);
+            .map_or(target.saturating_add(window(platform)).min(next), |(_, end)| end);
         let code: Vec<Instruction> = Decoder::with_ip(
             64,
             image.read(target, end - target).unwrap_or_default(),
@@ -235,16 +246,20 @@ mod tests {
     use crate::utils::pins::Pins;
 
     #[test]
+    fn the_leaf_window_follows_the_image_platform() {
+        assert_eq!(window(Platform::Windows), 0x800);
+        assert_eq!(window(Platform::Linux), 0x120);
+        assert_eq!(window(Platform::Macos), 0x400);
+    }
+
+    #[test]
     fn locates_the_expiry_state() {
-        for (variable, arg) in [
-            ("EQUICORD_TEST_PE", Register::RCX),
-            ("EQUICORD_TEST_ELF", Register::RDI),
-            ("EQUICORD_TEST_MACHO", Register::RDI),
-        ] {
+        for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
+            let variable = platform.variable();
             let Some((_memory, image)) = load(variable) else {
                 continue;
             };
-            let (at, never) = locate(&image, arg).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            let (at, never) = locate(&image, platform).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
             assert_eq!(never.len(), 8, "{variable}");
             Pins::open(&image, "build_expiry").address("state", at);
         }

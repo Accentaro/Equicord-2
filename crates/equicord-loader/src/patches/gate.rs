@@ -1,12 +1,16 @@
 use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
 
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "gate",
     attach: Attach::line(open),
+    #[cfg(test)]
+    report: Report::new(Plugins::Core, |image, _| Ok(vec![Found::new("access", access(image)?)])),
 };
 
 // No file I/O, so it is safe to call from the entry point under the loader lock.

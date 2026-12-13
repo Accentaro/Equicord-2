@@ -9,6 +9,8 @@ use iced_x86::{Mnemonic, OpKind, Register};
 
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::header_bar::registry::Placement;
 use crate::plugin_api::notifications::card;
 use crate::utils::arguments;
@@ -18,6 +20,10 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "title_bar",
     attach: Attach::line(install).group("title bar"),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.headerBar"]), |image, _| {
+        Ok(vec![Found::new("builder", entry(image)?)])
+    }),
 };
 
 fn string_refs(image: &Image, label: &[u8]) -> impl Iterator<Item = usize> + use<> {

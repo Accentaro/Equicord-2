@@ -14,12 +14,23 @@ use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "profile_sections",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.profileSections"]), |image, _| {
+        let bodies = locate_profile_bodies(image)?;
+        hookable(image, &bodies)?;
+        Ok(vec![
+            Found::new("popout_any", bodies.popout_any),
+            Found::new("about_div", bodies.about_div),
+        ])
+    }),
 };
 
 static POPOUT_TRAMP: AtomicUsize = AtomicUsize::new(0);

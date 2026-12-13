@@ -10,6 +10,8 @@ use serde_json::json;
 use crate::api::SharedString;
 use crate::components::gpui::{self, Div, Gpui, MODAL_SIZE_LG, MODAL_SIZE_SM};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::badges::{self, ProfileBadge, Source};
 use crate::plugins::{self, natives};
 use crate::utils::arm64::{self, Ins};
@@ -19,6 +21,18 @@ use crate::utils::leaked_text;
 pub const FEATURE: Feature = Feature {
     name: "badges",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["badges"]), |image, _| {
+        let row = locate(image)?;
+        hookable(image, &row)?;
+        let mut found = vec![Found::new("row", row.builder)];
+        if let Some(items) = row.items {
+            found.push(Found::new("items", items.build));
+            found.push(Found::new("reserve", items.reserve));
+            found.push(Found::maybe("image", items.image));
+        }
+        Ok(found)
+    }),
 };
 
 const ROW_ARGUMENTS: usize = 7;

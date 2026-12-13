@@ -10,6 +10,8 @@ use super::locate::{functions_referencing, read_u32, x86_code, x86_entry, x86_ha
 use crate::api::{SharedString, settings_model};
 use crate::components::gpui::{self, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugins::natives;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
@@ -18,6 +20,10 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "anonymise_file_names",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["AnonymiseFileNames"]), |image, _| {
+        Ok(vec![Found::new("add_button", locate(image)?.0)])
+    }),
 };
 
 const ROW: usize = 0x2c8;

@@ -1193,6 +1193,27 @@ impl Image {
         guard.get_or_insert_with(|| arc.clone()).clone()
     }
 
+    /// Builds every scan table now, each on its own thread, so a later query only looks it up.
+    #[cfg(test)]
+    pub fn build_tables(&self) {
+        std::thread::scope(|scope| {
+            let mut builds = Vec::new();
+            if self.code.is_some() {
+                for kind in [Reference::Load, Reference::Call, Reference::Indirect] {
+                    builds.push(scope.spawn(move || drop(self.table(kind))));
+                }
+            }
+            if let Some((start, len)) = self.unwind.filter(|_| self.macho()) {
+                builds.push(scope.spawn(move || drop(self.function_starts(start, len))));
+            }
+            for build in builds {
+                if let Err(panic) = build.join() {
+                    std::panic::resume_unwind(panic);
+                }
+            }
+        });
+    }
+
     // Every `lea reg, [rip + disp]` whose effective address is `target`. On arm64 every `adr`, and
     // every `adrp` (the reported site) followed by an `add`/`ldr`/`str` on its register.
     pub fn lea_refs(&self, target: usize) -> Vec<usize> {
@@ -1834,6 +1855,8 @@ pub(crate) mod testing {
     use super::Image;
     use std::io::{Read, Seek, SeekFrom};
 
+    const MAX_IMAGE_BYTES: usize = 2 << 30;
+
     pub fn load(variable: &str) -> Option<(Vec<u64>, Image)> {
         let Ok(path) = std::env::var(variable) else {
             println!("{variable} is not set, skipping");
@@ -1891,6 +1914,10 @@ pub(crate) mod testing {
                 }
             }
         }
+        assert!(
+            size <= MAX_IMAGE_BYTES,
+            "The image maps {size:#x} bytes, more than the {MAX_IMAGE_BYTES:#x} a test loads."
+        );
         let mut memory = vec![0u64; size.div_ceil(8) + 0x800];
         // adrp computes pages from the code address, so the base must be page aligned.
         let align = memory.as_ptr().align_offset(0x4000);

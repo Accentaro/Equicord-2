@@ -7,6 +7,8 @@ mod plugin_api;
 mod plugins;
 #[cfg(windows)]
 mod proxy;
+#[cfg(test)]
+mod report;
 #[cfg(windows)]
 mod taskbar_icon;
 mod utils;

@@ -10,6 +10,8 @@ use iced_x86::{Mnemonic, OpKind};
 use super::locate::{read_u32, x86_body};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Addressing, Ins};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::hook::Hook;
@@ -18,6 +20,17 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "no_typing_animation",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["NoTypingAnimation"]), |image, _| {
+        if image.arm64 {
+            let typing = locate_no_typing_animation(image)?;
+            return Ok(vec![
+                Found::new("typing_dots_render", typing.typing_dots_render),
+                Found::new("run_pulse_animation", typing.run_pulse_animation),
+            ]);
+        }
+        Ok(vec![Found::new("pulse_config", pulse_config(image)?.0)])
+    }),
 };
 
 #[cfg(target_arch = "aarch64")]

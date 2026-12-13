@@ -17,6 +17,8 @@ use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::collapsible_menu;
 use crate::plugin_api::extensions::ExtensionEntry;
 use crate::plugin_api::header_bar::registry::{HeaderBarButton, Placement};
@@ -26,6 +28,10 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "header_bar",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.headerBar"]), |image, _| {
+        Ok(vec![Found::new("renderer", entry(image)?)])
+    }),
 };
 
 static HEADER_TRAMP: AtomicUsize = AtomicUsize::new(0);

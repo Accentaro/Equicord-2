@@ -17,6 +17,8 @@ use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register}
 
 use crate::api::{settings_model, styles};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64;
 use crate::utils::hook::Hook;
@@ -25,6 +27,16 @@ use crate::utils::image::{Callees, Follow, Image, Own, X86Jumps, X86Rule};
 pub const FEATURE: Feature = Feature {
     name: "theme_engine",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Core, |image, _| {
+        let targets = locate_theme_engine(image)?;
+        hookable(image, &targets)?;
+        Ok(vec![
+            Found::new("mana_theme_current", targets.mana_theme_current),
+            Found::new("base_palette_for_theme", targets.base_palette_for_theme),
+            Found::new("palette_mix", targets.palette_mix),
+        ])
+    }),
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

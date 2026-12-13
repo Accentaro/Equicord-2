@@ -5,12 +5,21 @@ use iced_x86::{Code, MemorySize, Mnemonic};
 use super::locate::{LivePatchTarget, functions_referencing, read_u32, x86_code, x86_has_immediate};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "cleaner_channel_groups",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["CleanerChannelGroups"]), |image, _| {
+        Ok(vec![Found::new(
+            "unread_guard",
+            locate_cleaner_channel_groups(image)?.site,
+        )])
+    }),
 };
 
 // Live-patchable `(addr, orig_word, enabled_word)` for CleanerChannelGroups.

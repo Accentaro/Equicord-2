@@ -8531,3 +8531,10 @@ fn settings_answer_for_hidden_disabled_placeholder_and_is_valid() {
         .unwrap();
     assert_eq!(word.label, "The Word");
 }
+
+#[test]
+fn every_built_in_plugin_parses_under_its_own_name() {
+    let builtins = builtins().unwrap_or_else(|error| panic!("{error}"));
+    let names: std::collections::BTreeSet<&str> = builtins.iter().map(|builtin| builtin.name.as_str()).collect();
+    assert_eq!(names.len(), builtins.len(), "Two built-in plugins share a name.");
+}

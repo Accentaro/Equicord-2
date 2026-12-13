@@ -721,6 +721,31 @@ fn watch() {
     }
 }
 
+/// A built-in plugin as the locator report reads it.
+#[cfg(test)]
+pub struct Builtin {
+    pub name: String,
+    pub code: &'static str,
+    pub patches: Vec<Value>,
+}
+
+/// Every built-in plugin, in the order attach patches them. A bundle that does not parse is an error naming it.
+#[cfg(test)]
+pub fn builtins() -> Result<Vec<Builtin>, String> {
+    BUILTIN
+        .iter()
+        .map(|&(label, code)| {
+            parse_static(code)
+                .map(|source| Builtin {
+                    name: source.name,
+                    code,
+                    patches: source.patches,
+                })
+                .map_err(|err| format!("The built-in plugin {label} cannot be read: {err}"))
+        })
+        .collect()
+}
+
 fn builtin(name: &str) -> Option<Source> {
     BUILTIN
         .iter()

@@ -8,6 +8,8 @@ use iced_x86::{MemorySize, Mnemonic, OpKind, Register};
 use super::locate::{functions_referencing, read_u32, unique_caller, x86_code};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
@@ -15,6 +17,15 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "better_gif_picker",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["BetterGifPicker"]), |image, _| {
+        let picker = locate_better_gif_picker(image)?;
+        hookable(image, &picker)?;
+        Ok(vec![
+            Found::new("load_favorites", picker.load_favorites),
+            Found::new("new", picker.gif_picker_new_start),
+        ])
+    }),
 };
 
 static GIF_LOAD_FAVS_TRAMP: AtomicUsize = AtomicUsize::new(0);

@@ -3,12 +3,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::locate::x86_entry;
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "bypass_pin_prompt",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["BypassPinPrompt"]), |image, _| {
+        Ok(vec![Found::new("toggle", locate_bypass_pin_prompt(image)?)])
+    }),
 };
 
 static PIN_A_TRAMP: AtomicUsize = AtomicUsize::new(0);

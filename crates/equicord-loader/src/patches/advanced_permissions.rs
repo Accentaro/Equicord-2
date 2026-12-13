@@ -10,6 +10,8 @@ use crate::api::{SharedString, settings_model};
 use crate::components::gpui::locate::{Base, abi, field_load};
 use crate::components::gpui::{self, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments::forwards;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
@@ -18,6 +20,15 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "advanced_permissions",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["AdvancedPermissions"]), |image, _| {
+        let targets = locate(image)?;
+        hookable(image, &targets)?;
+        Ok(vec![
+            Found::new("advanced_page", targets.advanced_page),
+            Found::new("perms_adapter", targets.perms_adapter),
+        ])
+    }),
 };
 
 const EXPANDED_WINDOW: usize = 0x20;

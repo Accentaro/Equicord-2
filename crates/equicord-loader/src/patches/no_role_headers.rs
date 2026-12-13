@@ -7,6 +7,8 @@ use super::locate::{functions_referencing, x86_code};
 use crate::api::settings_model;
 use crate::components::gpui::{self, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Bounded, Callees, Image};
 
@@ -15,6 +17,15 @@ const HEIGHT_CALLERS_MAX: u32 = 31;
 pub const FEATURE: Feature = Feature {
     name: "no_role_headers",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["NoRoleHeaders"]), |image, _| {
+        let roles = locate_no_role_headers(image)?;
+        hookable(image, &roles)?;
+        Ok(vec![
+            Found::new("header_height", roles.height_fn),
+            Found::new("row_render", roles.row_render_fn),
+        ])
+    }),
 };
 
 static ROLE_HEADER_HEIGHT_TRAMP: AtomicUsize = AtomicUsize::new(0);

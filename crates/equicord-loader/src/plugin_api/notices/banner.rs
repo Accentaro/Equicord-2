@@ -9,12 +9,18 @@ use std::sync::atomic::Ordering;
 
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments;
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "banner",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["notices"]), |image, _| {
+        Ok(vec![Found::new("frame_notices", entry(image)?)])
+    }),
 };
 
 static BANNER_TRAMP: AtomicUsize = AtomicUsize::new(0);

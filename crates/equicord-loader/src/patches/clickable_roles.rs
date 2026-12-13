@@ -12,6 +12,8 @@ use crate::api::gateway::GatewayOp;
 use crate::api::settings_model;
 use crate::components::gpui::{self, Div, Gpui, MODAL_SIZE_SM, Places, open_custom_view_modal, redraw_view};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
@@ -20,6 +22,12 @@ use crate::utils::leaked_text;
 pub const FEATURE: Feature = Feature {
     name: "clickable_roles",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["ClickableRoles"]), |image, _| {
+        let targets = locate(image)?;
+        hookable(image, &targets)?;
+        Ok(vec![Found::new("pill", targets.pill), Found::new("row", targets.row)])
+    }),
 };
 
 const MESSAGE_TYPES: [&[u8]; 2] = [

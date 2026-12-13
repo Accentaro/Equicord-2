@@ -8,6 +8,8 @@ use serde_json::Value;
 
 use super::locate::{functions_referencing, read_u32, x86_code, x86_entry};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Plugins, Report};
 use crate::plugin_api::extensions;
 use crate::plugin_api::notifications;
 use crate::plugins::natives;
@@ -18,6 +20,15 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "open_channel",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["native.openChannel"]), |image, _| {
+        let found = locate(image)?;
+        Ok(vec![
+            crate::features::Found::new("show_channel", found.show),
+            crate::features::Found::new("open_channel_link", found.open),
+            crate::features::Found::new("update_entity", found.update),
+        ])
+    }),
 };
 
 const WORKSPACE: &str = "discord_desktop_workspace::workspace::Workspace";

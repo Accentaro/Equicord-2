@@ -9,6 +9,8 @@ use super::locate::{functions_referencing, unique_caller_of};
 use crate::api::settings_model;
 use crate::components::gpui;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
 use crate::utils::intern::{Interner, PoolFull};
@@ -19,6 +21,12 @@ const MOST_FONT_FAMILY_BYTES: usize = 128;
 pub const FEATURE: Feature = Feature {
     name: "font_loader",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["FontLoader"]), |image, _| {
+        let target = locate_font_loader(image)?;
+        hookable(image, target)?;
+        Ok(vec![Found::new("resolve_font", target)])
+    }),
 };
 
 static RESOLVE_FONT_TRAMP: AtomicUsize = AtomicUsize::new(0);

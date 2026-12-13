@@ -10,12 +10,23 @@ use super::locate::{address_loads, functions_referencing, read_u32, x86_code};
 use crate::api::{SharedString, settings_model, state};
 use crate::components::gpui::{self, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::{Callees, Image};
 
 pub const FEATURE: Feature = Feature {
     name: "better_activities",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["BetterActivities"]), |image, _| {
+        let rows = locate(image)?;
+        let row = rows.first().ok_or("no activity row")?;
+        Ok(vec![
+            Found::new("element", row.element),
+            Found::new("push_icon", row.push_icon),
+        ])
+    }),
 };
 
 const IMAGE_LIMIT: usize = 0x200;

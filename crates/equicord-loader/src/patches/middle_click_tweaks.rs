@@ -11,18 +11,40 @@ use super::locate::x86_entry;
 use crate::api::settings_model;
 use crate::components::settings::tabs::cloud;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "middle_click_tweaks",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["MiddleClickTweaks"]), |image, _| {
+        if image.arm64 {
+            let targets = locate_middle_click_tweaks(image)?;
+            return Ok(vec![
+                Found::new("mac_open_url", targets.mac_open_url),
+                Found::new("platform_open_url", targets.platform_open_url),
+            ]);
+        }
+        let open_url = match open_url_entry(image)? {
+            OpenUrl::Target(target) => Found::new("open_target", target),
+            OpenUrl::Platform(target) => Found::new("open_url", target),
+        };
+        Ok(vec![Found::new("dispatch_event", dispatch_entry(image)?), open_url])
+    }),
 };
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub const TOOLBOX_INPUT: Feature = Feature {
     name: "toolbox_input",
     attach: Attach::line(install_toolbox_input).silent(),
+    #[cfg(test)]
+    report: Report::new(crate::features::TOOLBOX_INPUT.plugins, |image, _| {
+        Ok(vec![Found::new("dispatch_event", dispatch_entry(image)?)])
+    })
+    .on(crate::features::TOOLBOX_INPUT.runs_on),
 };
 
 #[cfg(target_arch = "aarch64")]
@@ -159,18 +181,28 @@ fn locate_open_url(image: &Image) -> Result<OpenUrl, String> {
     Ok(OpenUrl::Platform(open_url))
 }
 
-#[cfg(target_arch = "x86_64")]
-fn entries(image: &Image) -> Result<(usize, OpenUrl), String> {
-    let mut dispatch_event = locate_dispatch_event(image)?;
-    // The toolbox checked the entry before it hooked it, now it starts with our own jump.
-    if DISPATCH_EVENT_TRAMP.load(Ordering::Acquire) == 0 {
-        dispatch_event = x86_entry(image, dispatch_event, 3)?;
-    }
-    let open_url = match locate_open_url(image)? {
+#[cfg(any(test, target_arch = "x86_64"))]
+fn dispatch_entry(image: &Image) -> Result<usize, String> {
+    x86_entry(image, locate_dispatch_event(image)?, 3)
+}
+
+#[cfg(any(test, target_arch = "x86_64"))]
+fn open_url_entry(image: &Image) -> Result<OpenUrl, String> {
+    Ok(match locate_open_url(image)? {
         OpenUrl::Target(target) => OpenUrl::Target(x86_entry(image, target, 1)?),
         OpenUrl::Platform(target) => OpenUrl::Platform(x86_entry(image, target, 3)?),
+    })
+}
+
+#[cfg(target_arch = "x86_64")]
+fn entries(image: &Image) -> Result<(usize, OpenUrl), String> {
+    // The toolbox checked the entry before it hooked it, now it starts with our own jump.
+    let dispatch_event = if DISPATCH_EVENT_TRAMP.load(Ordering::Acquire) == 0 {
+        dispatch_entry(image)?
+    } else {
+        locate_dispatch_event(image)?
     };
-    Ok((dispatch_event, open_url))
+    Ok((dispatch_event, open_url_entry(image)?))
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -273,7 +305,7 @@ extern "C" fn platform_open_url_detour(this: *const c_void, url_ptr: *const u8, 
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_middle_click_tweaks(image) {
         Ok(targets) => {
             let ha = unsafe {
@@ -413,11 +445,11 @@ extern "C-unwind" fn open_url_detour(platform: *const c_void, url_ptr: *const u8
 }
 
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) fn install_toolbox_input(image: &Image) -> String {
+fn install_toolbox_input(image: &Image) -> String {
     if DISPATCH_EVENT_TRAMP.load(Ordering::Acquire) != 0 {
         return "toolbox keyboard: ready".into();
     }
-    let target = match locate_dispatch_event(image).and_then(|at| x86_entry(image, at, 3)) {
+    let target = match dispatch_entry(image) {
         Ok(at) => at,
         Err(error) => return format!("toolbox keyboard: {error}"),
     };
@@ -438,7 +470,7 @@ pub(crate) fn install_toolbox_input(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let (dispatch_event, open_url) = match entries(image) {
         Ok(found) => found,
         Err(err) => return format!("MiddleClickTweaks: {err}"),
@@ -492,6 +524,18 @@ mod tests {
         let mid_click = locate_middle_click_tweaks(&image).expect("MiddleClickTweaks");
         assert!(mid_click.mac_open_url > image.base && mid_click.platform_open_url > image.base);
         assert_ne!(mid_click.mac_open_url, mid_click.platform_open_url);
+        let mut pins = crate::utils::pins::Pins::open(&image, "middle_click_tweaks");
+        pins.address("mac_open_url", mid_click.mac_open_url);
+        pins.address("platform_open_url", mid_click.platform_open_url);
+    }
+
+    #[test]
+    fn locates_the_toolbox_input_hook() {
+        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+            return;
+        };
+        let dispatch_event = dispatch_entry(&image).unwrap_or_else(|err| panic!("toolbox input: {err}"));
+        crate::utils::pins::Pins::open(&image, "toolbox_input").address("dispatch_event", dispatch_event);
     }
 
     #[test]
@@ -503,13 +547,12 @@ mod tests {
             };
             let at = |address: usize| Address(address - image.base);
             let mut pins = Pins::open(&image, "middle_click_tweaks");
-            let dispatch_event = locate_dispatch_event(&image).and_then(|target| x86_entry(&image, target, 3));
-            pins.pin("dispatch_event", dispatch_event.ok().map(at));
-            let open_url = locate_open_url(&image).ok();
+            pins.pin("dispatch_event", dispatch_entry(&image).ok().map(at));
+            let open_url = open_url_entry(&image).ok();
             pins.pin(
                 "open_target",
                 open_url.and_then(|open_url| match open_url {
-                    OpenUrl::Target(target) => x86_entry(&image, target, 1).ok().map(at),
+                    OpenUrl::Target(target) => Some(at(target)),
                     OpenUrl::Platform(_) => None,
                 }),
             );
@@ -517,7 +560,7 @@ mod tests {
                 "open_url",
                 open_url.and_then(|open_url| match open_url {
                     OpenUrl::Target(_) => None,
-                    OpenUrl::Platform(target) => x86_entry(&image, target, 3).ok().map(at),
+                    OpenUrl::Platform(target) => Some(at(target)),
                 }),
             );
         }

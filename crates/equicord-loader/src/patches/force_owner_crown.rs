@@ -7,6 +7,8 @@ use iced_x86::{Code, Mnemonic, OpKind, Register};
 use super::locate::{functions_referencing, x86_code};
 use crate::api::{settings_model, state};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::member_list_decorators;
 use crate::utils::arguments::{self, Abi};
 use crate::utils::arm64::{self, Ins};
@@ -16,6 +18,12 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "force_owner_crown",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["ForceOwnerCrown"]), |image, _| {
+        let targets = entry(image)?;
+        let first = targets.rows.first().ok_or("no member row")?;
+        Ok(vec![Found::new("rows.0", first.at)])
+    }),
 };
 
 static TRAMPOLINES: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];

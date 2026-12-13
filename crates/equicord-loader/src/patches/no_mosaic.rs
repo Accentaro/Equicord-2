@@ -6,6 +6,8 @@ use iced_x86::{Mnemonic, OpKind, Register};
 use super::locate::{OUTSIDE_CALLS, external_callees_of, functions_referencing, read_u32, x86_code, x86_entry};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments::{self, Abi};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
@@ -14,6 +16,15 @@ use crate::utils::image::{Image, Slots};
 pub const FEATURE: Feature = Feature {
     name: "no_mosaic",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["NoMosaic"]), |image, _| {
+        let mosaic = locate_no_mosaic(image)?;
+        Ok(vec![
+            Found::new("layout_mosaic", mosaic.layout_mosaic),
+            Found::new("host_alloc", mosaic.host_alloc),
+            Found::new("host_dealloc", mosaic.host_dealloc),
+        ])
+    }),
 };
 
 static NO_MOSAIC_TRAMP: AtomicUsize = AtomicUsize::new(0);

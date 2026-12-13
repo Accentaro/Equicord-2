@@ -8,6 +8,8 @@ use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use serde_json::Value;
 
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Report};
 use crate::plugins::natives;
 use crate::utils::arguments;
 use crate::utils::hook::Hook;
@@ -16,6 +18,14 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "typing",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(crate::features::TYPING.plugins, |image, _| {
+        Ok(vec![Found::new(
+            "entry",
+            entry(image).map_err(|refusal| refusal.describe())?,
+        )])
+    })
+    .on(crate::features::TYPING.runs_on),
 };
 
 const BLOCK_ALL: u8 = 1;

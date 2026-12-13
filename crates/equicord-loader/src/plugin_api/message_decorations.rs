@@ -21,6 +21,8 @@ use serde_json::json;
 use crate::components::gpui::{self, Div, Gpui, Places};
 use crate::components::settings::tabs::plugins::MOST_NODE_CONTROLS;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::extensions::ExtensionEntry;
 use crate::utils::arguments::Abi;
 use crate::utils::arm64::{self, Ins};
@@ -31,6 +33,16 @@ use crate::utils::sys::is_plausible_ptr;
 pub const FEATURE: Feature = Feature {
     name: "message_row",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(
+        Plugins::Using(&["ui.messageDecorations", "ui.messageAccessories", "ui.nicknameIcons"]),
+        |image, _| {
+            let render = locate_message_row_render(image)?;
+            locate_row_fields(image, render)?;
+            hookable(image, render)?;
+            Ok(vec![Found::new("render", render)])
+        },
+    ),
 };
 
 static MESSAGE_ROW_TRAMP: AtomicUsize = AtomicUsize::new(0);

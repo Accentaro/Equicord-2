@@ -6,12 +6,39 @@ use iced_x86::Mnemonic;
 use super::locate::{BL_CALLS, functions_referencing, x86_code, x86_entry};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Arm64Jumps, Arm64Rule, Callees, Image, Reach, Slots};
 
 pub const FEATURE: Feature = Feature {
     name: "never_pause_previews",
     attach: Attach::lines(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["NeverPausePreviews"]), |image, _| {
+        let previews = locate_never_pause_previews(image);
+        if image.arm64 {
+            let previews = previews?;
+            return Ok(vec![
+                Found::new("set_app_visible", previews.set_app_visible),
+                Found::new("set_window_visible", previews.set_window_visible),
+            ]);
+        }
+        let policy = locate_never_pause_previews_x86(image);
+        if let (Err(previews), Err(policy)) = (&previews, &policy) {
+            return Err(format!("{previews}, {policy}").into());
+        }
+        let (previews, policy) = (previews.ok(), policy.ok());
+        Ok(vec![
+            Found::maybe("set_app_visible", previews.map(|previews| previews.set_app_visible)),
+            Found::maybe(
+                "set_window_visible",
+                previews.map(|previews| previews.set_window_visible),
+            ),
+            Found::maybe("calls_visibility_update", policy.map(|(calls, _)| calls)),
+            Found::maybe("video_policy_set_app_visible", policy.map(|(_, policy)| policy)),
+        ])
+    }),
 };
 
 static APP_VISIBLE_TRAMP: AtomicUsize = AtomicUsize::new(0);

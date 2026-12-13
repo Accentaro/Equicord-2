@@ -11,11 +11,21 @@ use super::locate::{FMOV_S0_1_0, adrp_add_targets, follow_tail_branches, read_u3
 use crate::api::settings_model;
 use crate::components::gpui;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::image::{Image, Slots};
 
 pub const FEATURE: Feature = Feature {
     name: "unlocked_avatar_zoom",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["UnlockedAvatarZoom"]), |image, _| {
+        let zoom = locate_unlocked_avatar_zoom(image)?;
+        Ok(vec![
+            Found::new("slider_max", zoom.slider_max_site),
+            Found::new("set_zoom_max", zoom.set_zoom_max_site),
+        ])
+    }),
 };
 
 // Live-patchable `fmov s1, #2.0` (`0x1e201001`) addresses for UnlockedAvatarZoom, `movss` loads of 2.0 on x86-64.

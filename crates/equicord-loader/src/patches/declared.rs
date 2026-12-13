@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use iced_x86::{Decoder, DecoderOptions};
 use serde_json::Value;
 
+use crate::features::{Platform, Target};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
 
@@ -20,13 +21,6 @@ struct Patched {
 
 static PATCHED: Mutex<Vec<Patched>> = Mutex::new(Vec::new());
 
-const PLATFORM: &str = if cfg!(windows) {
-    "windows"
-} else if cfg!(target_os = "macos") {
-    "macos"
-} else {
-    "linux"
-};
 // A match needs this many fixed bytes in a row. With fewer, close to every
 // address in the code is a candidate.
 const FIXED_RUN: usize = 4;
@@ -169,11 +163,13 @@ fn locate_skip(image: &Image, patch: &Value, taken: &[Range]) -> Result<Site, St
     })
 }
 
-fn locate(image: &Image, platform: &str, patch: &Value, taken: &[Range]) -> Result<Site, String> {
+fn locate(image: &Image, platform: Platform, patch: &Value, taken: &[Range]) -> Result<Site, String> {
     if !patch["skip"].is_null() {
         return locate_skip(image, patch, taken);
     }
-    let pattern = patch["match"][platform].as_str().ok_or("match is not a string")?;
+    let pattern = patch["match"][platform.name()]
+        .as_str()
+        .ok_or("match is not a string")?;
     let (needle, mask) = hex(pattern).ok_or("match is not hex bytes")?;
     if !anchored(&mask) {
         return Err(format!("match needs {FIXED_RUN} fixed bytes in a row"));
@@ -244,14 +240,15 @@ fn write(patched: &mut Patched, applied: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn applying<'a>(patches: &'a [Value], platform: &'a str) -> impl Iterator<Item = (usize, &'a Value)> {
+/// The patches that apply to `platform`, with their index.
+pub fn applying(patches: &[Value], platform: Platform) -> impl Iterator<Item = (usize, &Value)> {
     patches
         .iter()
         .enumerate()
-        .filter(move |(_, patch)| !patch["skip"].is_null() || !patch["match"][platform].is_null())
+        .filter(move |(_, patch)| !patch["skip"].is_null() || !patch["match"][platform.name()].is_null())
 }
 
-fn plan(image: &Image, platform: &str, all: &[Patched], patches: &[Value]) -> Vec<(usize, Result<Site, String>)> {
+fn plan(image: &Image, platform: Platform, all: &[Patched], patches: &[Value]) -> Vec<(usize, Result<Site, String>)> {
     let taken: Vec<Range> = all
         .iter()
         .flat_map(|patched| &patched.sites)
@@ -270,6 +267,45 @@ fn plan(image: &Image, platform: &str, all: &[Patched], patches: &[Value]) -> Ve
         .collect()
 }
 
+/// The patches locator tests pin, by their `find` text, with the scope their pins go under.
+#[cfg(test)]
+pub const PINNED: [(&str, &str); 1] = [("This client is only available for select users", "declared.gate_skip")];
+
+/// Locates each plugin's patches in an image built for `platform` without writing them, in the order given
+/// and with earlier plugins' sites taken, as attach loads them.
+#[cfg(test)]
+pub fn locate_in_order(
+    image: &Image,
+    platform: Platform,
+    plugins: &[(&str, &[Value])],
+) -> Vec<Vec<(usize, Result<usize, String>)>> {
+    let mut all: Vec<Patched> = Vec::new();
+    plugins
+        .iter()
+        .map(|(plugin, patches)| {
+            let planned = plan(image, platform, &all, patches);
+            let mut sites = Vec::new();
+            let located = planned
+                .into_iter()
+                .map(|(index, site)| {
+                    let at = site.map(|site| {
+                        let at = site.addr;
+                        sites.push(site);
+                        at
+                    });
+                    (index, at)
+                })
+                .collect();
+            all.push(Patched {
+                plugin: (*plugin).to_owned(),
+                sites,
+                applied: false,
+            });
+            located
+        })
+        .collect()
+}
+
 // No file I/O, so built-ins can patch from the entry point under the loader lock.
 pub fn load(image: &Image, plugin: &str, patches: &[Value], enabled: bool) -> Option<String> {
     let mut all = PATCHED.lock().ok()?;
@@ -284,7 +320,7 @@ pub fn load(image: &Image, plugin: &str, patches: &[Value], enabled: bool) -> Op
     }
     let mut status = Vec::new();
     let mut sites = Vec::new();
-    for (index, site) in plan(image, PLATFORM, &all, patches) {
+    for (index, site) in plan(image, Target::HOST.platform, &all, patches) {
         match site {
             Ok(site) => {
                 status.push(format!("patch {index} at {:#x}", site.addr));
@@ -324,7 +360,8 @@ mod tests {
 
     use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction, Mnemonic, OpKind};
 
-    use super::{PLATFORM, Patched, Site, anchored, functions, hex, locate, owner};
+    use super::{Patched, Site, anchored, functions, hex, locate, owner};
+    use crate::features::Target;
     use crate::utils::image::Image;
     use crate::utils::pins::{Byte, Pins};
 
@@ -334,7 +371,7 @@ mod tests {
         let image = Image::new(0, 0);
         for weak in ["??", "E8 ?? ?? ?? ??", "48 8B ?? 05 ?? 90 90 90"] {
             let patch = json!({ "match": { "windows": weak, "linux": weak, "macos": weak }, "replace": "90" });
-            let refused = locate(&image, PLATFORM, &patch, &[]).err().unwrap();
+            let refused = locate(&image, Target::HOST.platform, &patch, &[]).err().unwrap();
             assert_eq!(refused, "match needs 4 fixed bytes in a row", "{weak}");
         }
     }
@@ -572,26 +609,27 @@ mod tests {
     // picked silently, so the sites are pinned here.
     #[test]
     fn skip_finds_the_gate_branch() {
-        let patch = json!({ "find": "This client is only available for select users", "skip": "load" });
+        let (find, scope) = super::PINNED[0];
+        let patch = json!({ "find": find, "skip": "load" });
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
             let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let site = locate(&image, PLATFORM, &patch, &[]).unwrap();
+            let site = locate(&image, Target::HOST.platform, &patch, &[]).unwrap();
             assert_eq!(site.original.len(), site.replace.len(), "{variable}");
             assert_eq!(
                 guards_the_load(&image, patch["find"].as_str().unwrap(), &site),
                 Ok(()),
                 "{variable}"
             );
-            let mut pins = Pins::open(&image, "declared.gate_skip");
+            let mut pins = Pins::open(&image, scope);
             pins.address("site", site.addr);
             pins.list("original", site.original.iter().copied().map(Byte));
             pins.list("replace", site.replace.iter().copied().map(Byte));
             drop(pins);
 
             let taken = [(site.addr, site.replace.len())];
-            let refused = locate(&image, PLATFORM, &patch, &taken).err().unwrap();
+            let refused = locate(&image, Target::HOST.platform, &patch, &taken).err().unwrap();
             let at = format!("{:#x}", site.addr);
             assert_eq!(
                 refused,

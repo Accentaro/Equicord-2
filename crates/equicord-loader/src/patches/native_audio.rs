@@ -5,6 +5,8 @@ use iced_x86::Mnemonic;
 
 use super::locate::{external_callees_of, functions_referencing, read_u32, x86_body, x86_has_immediate};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::audio_player;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
@@ -13,6 +15,17 @@ use crate::utils::image::{Callees, Follow, Image, Own};
 pub const FEATURE: Feature = Feature {
     name: "native_audio",
     attach: Attach::lines(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["audio"]), |image, _| {
+        let hooked = locate_native_audio(image).and_then(|targets| hookable(image, &targets).map(|()| targets));
+        if let (Err(hook), Err(sounds)) = (&hooked, locate_bundled(image)) {
+            return Err(format!("{hook}, {sounds}").into());
+        }
+        Ok(vec![Found::maybe(
+            "play_bundled_core",
+            hooked.ok().map(|targets| targets.play_bundled_core),
+        )])
+    }),
 };
 
 static NATIVE_AUDIO_TRAMP: AtomicUsize = AtomicUsize::new(0);

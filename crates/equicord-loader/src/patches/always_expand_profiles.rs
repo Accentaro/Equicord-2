@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments::forwards;
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Reach};
@@ -12,6 +14,16 @@ use crate::utils::image::{Callees, Image, Reach};
 pub const FEATURE: Feature = Feature {
     name: "always_expand_profiles",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["AlwaysExpandProfiles"]), |image, _| {
+        let targets = locate(image)?;
+        hookable(image, &targets)?;
+        Ok(vec![
+            Found::new("popout", targets.popout),
+            Found::new("modal", targets.modal),
+            Found::new("drop_view", targets.drop_view),
+        ])
+    }),
 };
 
 const POPOUT_GUILD: usize = 0;

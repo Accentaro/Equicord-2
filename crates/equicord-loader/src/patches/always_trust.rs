@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::locate::{FEW_CALLERS_SITES_MAX, OUTSIDE_DIRECT_AND_SLOT_CALLS, functions_referencing, read_u32, x86_code};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments::forwards;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
@@ -12,6 +14,20 @@ use crate::utils::image::{Bounded, Image};
 pub const FEATURE: Feature = Feature {
     name: "always_trust",
     attach: Attach::lines(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["AlwaysTrust"]), |image, _| {
+        let links = locate(image).and_then(|targets| hookable(image, &targets).map(|()| targets));
+        let name_check = locate_name_check(image);
+        if let (Err(links), Err(name_check)) = (&links, &name_check) {
+            return Err(format!("{links}, {name_check}").into());
+        }
+        let links = links.ok();
+        Ok(vec![
+            Found::maybe("suspicious_download", links.map(|targets| targets.suspicious_download)),
+            Found::maybe("trusted_domain", links.map(|targets| targets.trusted_domain)),
+            Found::maybe("server_name_check", name_check.ok().map(|check| check.site)),
+        ])
+    }),
 };
 
 static DOWNLOAD_TRAMP: AtomicUsize = AtomicUsize::new(0);

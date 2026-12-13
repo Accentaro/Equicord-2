@@ -8,6 +8,8 @@ use serde_json::json;
 use super::locate::{functions_referencing, read_u32, x86_code, x86_entry};
 use crate::api::gateway;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
@@ -15,6 +17,14 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "message_alerts",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["equicord:notification"]), |image, _| {
+        let found = locate(image)?;
+        Ok(vec![
+            crate::features::Found::new("alert", found.alert),
+            crate::features::Found::new("app_api", found.app_api),
+        ])
+    }),
 };
 
 static TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);

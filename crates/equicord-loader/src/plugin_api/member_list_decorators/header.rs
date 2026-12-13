@@ -16,12 +16,18 @@ use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments;
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "member_list",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.memberList"]), |image, _| {
+        Ok(vec![Found::new("render", entry(image)?)])
+    }),
 };
 
 static MEMBER_LIST_TRAMP: AtomicUsize = AtomicUsize::new(0);

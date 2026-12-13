@@ -6,6 +6,8 @@ use iced_x86::{Mnemonic, OpKind};
 use super::locate::{address_loads, read_u32, x86_body, x86_entry};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64;
 use crate::utils::arm64::Ins;
@@ -15,6 +17,13 @@ use crate::utils::image::Image;
 pub const FEATURE: Feature = Feature {
     name: "streaming_codec_disabler",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["StreamingCodecDisabler"]), |image, _| {
+        Ok(vec![Found::new(
+            "build_video_codec_offers",
+            locate_streaming_codec_disabler(image)?.build,
+        )])
+    }),
 };
 
 static CODEC_OFFERS_TRAMP: AtomicUsize = AtomicUsize::new(0);

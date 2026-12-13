@@ -6,6 +6,8 @@ use super::locate::{functions_referencing, read_u32, x86_body, x86_entry, x86_ha
 use crate::api::settings_model;
 use crate::components::gpui;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
@@ -13,6 +15,13 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "limitless_screenshare",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["LimitlessScreenshare"]), |image, _| {
+        Ok(vec![Found::new(
+            "can_use_stream_quality",
+            locate_limitless_screenshare(image)?,
+        )])
+    }),
 };
 
 static SCREENSHARE_TRAMP: AtomicUsize = AtomicUsize::new(0);

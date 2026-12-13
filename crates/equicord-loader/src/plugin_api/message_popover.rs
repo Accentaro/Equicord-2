@@ -16,12 +16,18 @@ use iced_x86::{Decoder, DecoderOptions, Mnemonic};
 
 use crate::components::gpui::branch_target;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments;
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "message_popover",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.messagePopover"]), |image, _| {
+        Ok(vec![Found::new("renderer", entry(image)?)])
+    }),
 };
 
 static POPOVER_TRAMP: AtomicUsize = AtomicUsize::new(0);

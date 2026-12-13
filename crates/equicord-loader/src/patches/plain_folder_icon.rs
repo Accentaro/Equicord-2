@@ -5,12 +5,18 @@ use iced_x86::{Code, Mnemonic};
 use super::locate::{FMOV_S0_1_0, LivePatchTarget, functions_referencing, read_u32, x86_code};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "plain_folder_icon",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["PlainFolderIcon"]), |image, _| {
+        Ok(vec![Found::new("branch", locate_plain_folder_icon(image)?.site)])
+    }),
 };
 
 // Live-patchable `(addr, orig_word, enabled_word)` for PlainFolderIcon.

@@ -10,6 +10,8 @@ use iced_x86::{Decoder, DecoderOptions};
 use super::locate::{address_loads, adrp_add_targets, external_callees_of, functions_referencing, read_u32, x86_code};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::hook::Hook;
@@ -18,6 +20,16 @@ use crate::utils::image::{Callees, Image, Slots};
 pub const FEATURE: Feature = Feature {
     name: "volume_booster",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["VolumeBooster"]), |image, _| {
+        let targets = locate_volume_booster(image)?;
+        if !image.arm64 {
+            for &site in targets.perceptual_sites.iter().chain(&targets.amplitude_sites) {
+                load_code(image, site)?;
+            }
+        }
+        Ok(vec![Found::new("amp_to_perceptual", targets.amp_to_perceptual_f32)])
+    }),
 };
 
 #[cfg(target_arch = "aarch64")]

@@ -19,6 +19,8 @@ type Done = Box<dyn FnOnce(Result<Response, String>) + Send>;
 
 #[cfg(any(windows, target_os = "macos"))]
 use native::install;
+#[cfg(all(test, any(windows, target_os = "macos")))]
+pub use native::resolve;
 #[cfg(any(windows, target_os = "macos"))]
 pub use native::{Layout, StaticBytesVtable, core, defaults, put_body, resolved, take_bytes};
 
@@ -26,6 +28,14 @@ pub use native::{Layout, StaticBytesVtable, core, defaults, put_body, resolved, 
 pub const FEATURE: crate::features::Feature = crate::features::Feature {
     name: "rest",
     attach: crate::features::Attach::line(install),
+    #[cfg(test)]
+    report: crate::features::Report::new(crate::features::REST.plugins, |image, _| {
+        Ok(vec![crate::features::Found::new(
+            "native.spawn",
+            native::hookable_spawn(image)?,
+        )])
+    })
+    .on(crate::features::REST.runs_on),
 };
 
 // request is {"method", "path", "body"?, "headers"?}.
@@ -2402,7 +2412,7 @@ mod native {
         default_fill(&functions, size, arguments)
     }
 
-    pub(super) fn resolve(image: &Image) -> Result<Native, String> {
+    pub fn resolve(image: &Image) -> Result<Native, String> {
         let code = image.code().ok_or("executable code range missing")?;
         let word = |at: usize| {
             image

@@ -19,9 +19,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::features::Platform;
 use crate::utils::image::{BuildIdError, Image, little_endian};
 
-const ABSENT: &str = "none";
+/// How a pin file writes a value a locator did not find.
+pub const ABSENT: &str = "none";
 const BY_HAND: &str = " # by hand";
 const UPDATE: &str = "EQUICORD_UPDATE_PINS";
 const SURVEY: &str = "EQUICORD_SURVEY_PINS";
@@ -76,6 +78,17 @@ fn decimal(text: &str) -> Option<usize> {
         return None;
     }
     text.parse().ok()
+}
+
+impl Address {
+    /// The offset of `at` in an image mapped at `base` for `size` bytes, or None when `at` lies outside it.
+    pub fn of(base: usize, size: usize, at: usize) -> Option<Address> {
+        at.checked_sub(base).filter(|&rva| rva < size).map(Address)
+    }
+}
+
+fn in_scope(name: &str, scope: &str) -> bool {
+    name.strip_prefix(scope).is_some_and(|rest| rest.starts_with('.'))
 }
 
 impl Pinned for Address {
@@ -303,6 +316,14 @@ impl Snapshot {
         })
     }
 
+    /// Every value pinned under `scope`, as its name below the scope and its text.
+    pub fn under<'a>(&'a self, scope: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.values
+            .iter()
+            .filter(move |(name, _)| in_scope(name, scope))
+            .map(move |(name, entry)| (&name[scope.len() + 1..], entry.text.as_str()))
+    }
+
     pub fn origin(&self, name: &str) -> Option<Origin> {
         self.values.get(name).map(|entry| entry.origin)
     }
@@ -339,23 +360,9 @@ impl Snapshot {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Platform {
-    Windows,
-    Linux,
-    Macos,
-}
-
 impl Platform {
-    fn name(self) -> &'static str {
-        match self {
-            Platform::Windows => "windows",
-            Platform::Linux => "linux",
-            Platform::Macos => "macos",
-        }
-    }
-
-    fn variable(self) -> &'static str {
+    /// The variable that names a test image of this platform.
+    pub fn variable(self) -> &'static str {
         match self {
             Platform::Windows => "EQUICORD_TEST_PE",
             Platform::Linux => "EQUICORD_TEST_ELF",
@@ -551,6 +558,56 @@ impl Change {
     }
 }
 
+fn others_newest_first(path: &Path, platform: &str) -> Vec<PathBuf> {
+    let (prefix, suffix) = pin_file_parts(platform);
+    let mut others: Vec<(Option<u64>, PathBuf)> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|other| {
+            other != path
+                && other
+                    .file_name()
+                    .and_then(OsStr::to_str)
+                    .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(suffix))
+        })
+        .map(|other| (first_written(&other), other))
+        .collect();
+    others.sort_by(|one, other| other.cmp(one));
+    others.into_iter().map(|(_, other)| other).collect()
+}
+
+/// The pins a build is compared against.
+pub struct Reference {
+    /// The build the pins were written for.
+    pub build: String,
+    pub snapshot: Snapshot,
+}
+
+impl Identity {
+    /// The build's own pins, or else the newest pins of another build of its platform. None when the
+    /// platform has no pins at all.
+    pub fn reference(&self) -> Result<Option<Reference>, PinError> {
+        let own = self.path();
+        let (prefix, suffix) = pin_file_parts(self.platform.name());
+        let Some(path) = Some(own.clone())
+            .filter(|own| own.exists())
+            .or_else(|| others_newest_first(&own, self.platform.name()).into_iter().next())
+        else {
+            return Ok(None);
+        };
+        let build = path
+            .file_name()
+            .and_then(OsStr::to_str)
+            .and_then(|name| name.strip_prefix(&prefix)?.strip_suffix(suffix))
+            .expect("a pin file is named for its platform and build")
+            .to_owned();
+        Ok(Some(Reference {
+            build,
+            snapshot: Snapshot::load(&path)?,
+        }))
+    }
+}
+
 fn first_written(path: &Path) -> Option<u64> {
     fs::read_to_string(path).ok()?.lines().find_map(|line| {
         line.strip_prefix("# ")?
@@ -728,6 +785,7 @@ fn overlaps(one: &str, other: &str) -> bool {
 
 pub struct Pins {
     base: usize,
+    size: usize,
     target: Target,
     scope: &'static str,
     mode: Mode,
@@ -738,10 +796,10 @@ pub struct Pins {
 impl Pins {
     pub fn open(image: &Image, scope: &'static str) -> Pins {
         let identity = identity(image).unwrap_or_else(|error| panic!("{error} So it has no pin file."));
-        Pins::begin(identity.target(), image.base, scope, run())
+        Pins::begin(identity.target(), image.base, image.size, scope, run())
     }
 
-    fn begin(target: Target, base: usize, scope: &'static str, run: Run) -> Pins {
+    fn begin(target: Target, base: usize, size: usize, scope: &'static str, run: Run) -> Pins {
         assert!(valid_name(scope), "{scope:?} is not a valid pin scope.");
         {
             let mut opened = OPENED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -770,6 +828,7 @@ impl Pins {
         };
         Pins {
             base,
+            size,
             target,
             scope,
             mode,
@@ -820,17 +879,17 @@ impl Pins {
     }
 
     pub fn address(&mut self, name: &str, at: usize) {
-        let rva = at.checked_sub(self.base).expect("an address inside the image");
-        self.pin(name, Address(rva));
+        let rva = self.rva(at);
+        self.pin(name, rva);
     }
 
     pub fn addresses(&mut self, name: &str, found: impl IntoIterator<Item = usize>) {
-        let base = self.base;
-        let rvas: Vec<Address> = found
-            .into_iter()
-            .map(|at| Address(at.checked_sub(base).expect("an address inside the image")))
-            .collect();
+        let rvas: Vec<Address> = found.into_iter().map(|at| self.rva(at)).collect();
         self.list(name, rvas);
+    }
+
+    fn rva(&self, at: usize) -> Address {
+        Address::of(self.base, self.size, at).unwrap_or_else(|| panic!("{at:#x} lies outside the image."))
     }
 
     pub fn address_by_hand(&mut self, name: &str, how: &str) -> usize {
@@ -915,9 +974,7 @@ impl Pins {
             None => self.target.header.clone(),
         };
         fs::create_dir_all(path.parent().expect("a pin file has a folder")).unwrap();
-        let temporary = path.with_extension("txt.tmp");
-        fs::write(&temporary, file.render(&header)).unwrap();
-        fs::rename(&temporary, path).unwrap();
+        crate::utils::files::replace(path, &file.render(&header)).unwrap();
         let Some((platform, _)) = written
             .and(path.file_name())
             .and_then(OsStr::to_str)
@@ -925,21 +982,7 @@ impl Pins {
         else {
             return changes;
         };
-        let mut others: Vec<(Option<u64>, PathBuf)> = fs::read_dir(path.parent().unwrap())
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|other| {
-                other != path
-                    && other.extension().is_some_and(|extension| extension == "txt")
-                    && other
-                        .file_name()
-                        .and_then(OsStr::to_str)
-                        .is_some_and(|name| name.starts_with(&format!("{platform}-")))
-            })
-            .map(|other| (first_written(&other), other))
-            .collect();
-        others.sort_by(|one, other| other.cmp(one));
-        for (_, old) in others.into_iter().skip(1) {
+        for old in others_newest_first(path, platform).into_iter().skip(1) {
             fs::remove_file(&old).unwrap();
             changes.push(Change::Removed {
                 file: old.file_name().unwrap().to_string_lossy().into_owned(),
@@ -966,12 +1009,14 @@ impl Drop for Pins {
 mod tests {
     use super::{
         Address, Byte, Change, Count, IdentityError, Index, Offset, Origin, PinError, Pins, Review, Run, RunRefusal,
-        Size, Snapshot, Target, identity, merge, reviews, run_from,
+        Size, Snapshot, Target, identity, in_scope, merge, reviews, run_from,
     };
     use crate::utils::image::Image;
     use std::collections::{BTreeMap, BTreeSet};
     use std::ffi::OsStr;
     use std::path::Path;
+
+    const MAPPED_BYTES: usize = 0x1000;
 
     fn elf(entry_size: u16, note: &[u8]) -> Vec<u8> {
         let mut bytes = vec![0u8; 0x100];
@@ -1037,34 +1082,34 @@ mod tests {
         let mut target = scratch("no_file", "");
         std::fs::remove_file(&target.path).unwrap();
         target.path.set_extension("absent");
-        Pins::begin(target, 0, "a", Run::Check);
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check);
     }
 
     #[test]
     fn a_value_that_matches_its_pin_passes() {
         let target = scratch("matches", "a.at = 0x10\n");
-        Pins::begin(target, 0x1000, "a", Run::Check).address("at", 0x1010);
+        Pins::begin(target, 0x1000, MAPPED_BYTES, "a", Run::Check).address("at", 0x1010);
     }
 
     #[test]
     #[should_panic(expected = "a.at on made-up build 1 is 0x20, pinned 0x10.")]
     fn a_value_that_differs_from_its_pin_fails() {
         let target = scratch("differs", "a.at = 0x10\n");
-        Pins::begin(target, 0x1000, "a", Run::Check).address("at", 0x1020);
+        Pins::begin(target, 0x1000, MAPPED_BYTES, "a", Run::Check).address("at", 0x1020);
     }
 
     #[test]
     #[should_panic(expected = "made-up build 1: a.other is not pinned.")]
     fn a_name_missing_from_the_file_fails() {
         let target = scratch("missing_name", "a.at = 0x10\n");
-        Pins::begin(target, 0, "a", Run::Check).pin("other", Address(0x10));
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check).pin("other", Address(0x10));
     }
 
     #[test]
     #[should_panic(expected = "made-up build 1 pins [\"a.stale\"], which no test checked.")]
     fn a_pinned_name_no_test_checks_fails() {
         let target = scratch("unchecked", "a.at = 0x10\na.stale = 0x20\nb.other = 0x30\n");
-        Pins::begin(target, 0, "a", Run::Check).pin("at", Address(0x10));
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check).pin("at", Address(0x10));
     }
 
     #[test]
@@ -1077,7 +1122,7 @@ a.items.0 = 0x10
 a.items.1 = 0x20
 ",
         );
-        let mut pins = Pins::begin(target, 0, "a", Run::Check);
+        let mut pins = Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check);
         pins.list("items", [Address(0x10)]);
     }
 
@@ -1101,12 +1146,7 @@ a.items.1 = 0x20
         snapshot
             .values
             .keys()
-            .filter(|name| {
-                !scopes.iter().any(|scope| {
-                    name.strip_prefix(scope.as_str())
-                        .is_some_and(|rest| rest.starts_with('.'))
-                })
-            })
+            .filter(|name| !scopes.iter().any(|scope| in_scope(name, scope)))
             .collect()
     }
 
@@ -1122,6 +1162,11 @@ a.items.1 = 0x20
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut scopes = Vec::new();
         opened_scopes(&root.join("src"), &mut scopes);
+        scopes.extend(
+            crate::patches::declared::PINNED
+                .iter()
+                .map(|(_, scope)| (*scope).to_owned()),
+        );
         assert!(scopes.iter().any(|scope| scope == "gpui.builders"), "{scopes:?}");
         for entry in std::fs::read_dir(root.join("tests/pins")).unwrap() {
             let path = entry.unwrap().path();
@@ -1144,7 +1189,7 @@ a.items.1 = 0x20
     fn a_value_found_by_hand_keeps_its_mark_through_an_update() {
         let target = scratch("kept_mark", "a.store = 0x10 # by hand\na.x = 0x1\n");
         let path = target.path.clone();
-        let mut pins = Pins::begin(target, 0x1000, "a", Run::Update);
+        let mut pins = Pins::begin(target, 0x1000, MAPPED_BYTES, "a", Run::Update);
         assert_eq!(pins.address_by_hand("store", HOW), 0x1010);
         pins.pin("x", Address(0x2));
         assert_eq!(
@@ -1166,7 +1211,7 @@ a.items.1 = 0x20
     fn a_rewrite_keeps_the_time_the_file_was_first_written() {
         let target = scratch("first_written", "# First written at unix time 5.\na.x = 0x1\n");
         let path = target.path.clone();
-        let mut pins = Pins::begin(target, 0, "a", Run::Update);
+        let mut pins = Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Update);
         pins.pin("x", Address(0x2));
         drop(pins);
         assert_eq!(
@@ -1196,7 +1241,7 @@ a.items.1 = 0x20
             variable: "EQUICORD_TEST_PE",
         };
         let path = target.path.clone();
-        let mut pins = Pins::begin(target, 0, "a", Run::Update);
+        let mut pins = Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Update);
         pins.pin("x", Address(0x1));
         let changes = pins.write();
         assert_eq!(
@@ -1232,28 +1277,28 @@ a.items.1 = 0x20
     #[should_panic(expected = "a.store is found by hand and")]
     fn a_missing_value_found_by_hand_fails_an_update_by_name() {
         let target = scratch("missing_by_hand_update", "a.x = 0x1\n");
-        Pins::begin(target, 0, "a", Run::Update).address_by_hand("store", HOW);
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Update).address_by_hand("store", HOW);
     }
 
     #[test]
     #[should_panic(expected = "has no value for it. It is the made-up store. Add it as `a.store = <value> # by hand`.")]
     fn a_missing_value_found_by_hand_says_how_to_find_it() {
         let target = scratch("missing_by_hand_check", "a.x = 0x1\n");
-        Pins::begin(target, 0, "a", Run::Check).address_by_hand("store", HOW);
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check).address_by_hand("store", HOW);
     }
 
     #[test]
     #[should_panic(expected = "a.store on made-up build 1 is found by hand, so its line needs `# by hand` at the end.")]
     fn a_value_found_by_hand_needs_its_mark() {
         let target = scratch("unmarked", "a.store = 0x10\n");
-        Pins::begin(target, 0, "a", Run::Check).address_by_hand("store", HOW);
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check).address_by_hand("store", HOW);
     }
 
     #[test]
     #[should_panic(expected = "a.field must end in `offset` to say what it holds.")]
     fn an_offset_needs_the_word_in_its_name() {
         let target = scratch("offset_name", "a.field = 0x10\n");
-        Pins::begin(target, 0, "a", Run::Check).pin("field", Offset(0x10));
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check).pin("field", Offset(0x10));
     }
 
     #[test]
@@ -1262,7 +1307,7 @@ a.items.1 = 0x20
             "named",
             "a.field_offset = 0x10\na.size = 0x20\na.view_offsets.count = 1\na.view_offsets.0 = 0x8\n",
         );
-        let mut pins = Pins::begin(target, 0, "a", Run::Check);
+        let mut pins = Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Check);
         pins.pin("field_offset", Offset(0x10));
         pins.pin("size", Size(0x20));
         pins.list("view_offsets", [Offset(0x8)]);
@@ -1379,7 +1424,7 @@ b.other = 0x4
             "a.at = 0x10\na.field_offset = 0x20\na.kept_offset = 0x8\na.only_offset = 0x40\n",
         )
         .unwrap();
-        let mut pins = Pins::begin(made_up(&folder, 2), 0, "a", Run::Update);
+        let mut pins = Pins::begin(made_up(&folder, 2), 0, MAPPED_BYTES, "a", Run::Update);
         pins.pin("at", Address(0x11));
         pins.pin("field_offset", Offset(0x28));
         pins.pin("kept_offset", Offset(0x8));
@@ -1407,7 +1452,7 @@ b.other = 0x4
         .unwrap();
         let target = made_up(&folder, 3);
         let path = target.path.clone();
-        let mut pins = Pins::begin(target, 0x1000, "a", Run::Survey);
+        let mut pins = Pins::begin(target, 0x1000, MAPPED_BYTES, "a", Run::Survey);
         pins.address("at", 0x1030);
         pins.pin("field_offset", Offset(0x28));
         pins.pin("kept_offset", Offset(0x8));
@@ -1438,7 +1483,7 @@ b.other = 0x4
     #[should_panic(expected = "a.at on made-up build 1 is 0x20, pinned 0x10.")]
     fn a_survey_of_a_build_with_pins_fails_on_a_wrong_value() {
         let target = scratch("survey_differs", "a.at = 0x10\n");
-        Pins::begin(target, 0x1000, "a", Run::Survey).address("at", 0x1020);
+        Pins::begin(target, 0x1000, MAPPED_BYTES, "a", Run::Survey).address("at", 0x1020);
     }
 
     #[test]
@@ -1449,7 +1494,7 @@ b.other = 0x4
         let mut target = scratch("survey_by_hand", "");
         std::fs::remove_file(&target.path).unwrap();
         target.path.set_extension("surveyed");
-        Pins::begin(target, 0, "a", Run::Survey).address_by_hand("store", HOW);
+        Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Survey).address_by_hand("store", HOW);
     }
 
     fn names(names: &[&str]) -> BTreeSet<String> {
@@ -1462,7 +1507,7 @@ b.other = 0x4
             "review_changed",
             "a.at = 0x10\na.field_offset = 0x20\na.size = 0x30\na.kept_offset = 0x8\n",
         );
-        let mut pins = Pins::begin(target, 0, "a", Run::Update);
+        let mut pins = Pins::begin(target, 0, MAPPED_BYTES, "a", Run::Update);
         pins.pin("at", Address(0x11));
         pins.pin("field_offset", Offset(0x28));
         pins.pin("size", Size(0x38));

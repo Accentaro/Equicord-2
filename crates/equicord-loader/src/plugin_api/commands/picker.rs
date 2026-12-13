@@ -13,6 +13,8 @@ use iced_x86::{Decoder, DecoderOptions, Instruction, MemorySize, Mnemonic, Regis
 
 use crate::components::gpui::call_target;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::log;
 use crate::plugin_api::commands;
 use crate::utils::arguments;
@@ -23,6 +25,15 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "commands",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["commands"]), |image, _| {
+        let targets = locate(image)?;
+        hookable(image, &targets)?;
+        Ok(vec![
+            Found::new("collector.table", targets.table_start),
+            Found::new("collector.function", targets.collect_fn),
+        ])
+    }),
 };
 
 const BUILT_IN_STRIDE: usize = 0x58;

@@ -26,6 +26,8 @@ use serde_json::{Value, json};
 use crate::api::{ARC_TAG, settings_model};
 use crate::components::gpui::{self, Div, Gpui};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 #[cfg(target_os = "macos")]
 use crate::utils::fnv::{FNV1A_64_OFFSET, fnv1a_64};
@@ -34,6 +36,8 @@ use crate::utils::image::{Callees, Image};
 pub const FEATURE: Feature = Feature {
     name: "user_area",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Using(&["ui.userArea"]), |image, _| report(&targets(image)?)),
 };
 
 static USER_AREA_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -333,26 +337,98 @@ enum Site {
     LastChild(usize, usize),
 }
 
-enum HookRefusal {
-    NoArm64Entry(String),
-    Arguments(String),
-}
-
-fn hook_target(image: &Image, site: Site) -> Result<usize, HookRefusal> {
+fn hook_target(image: &Image, site: Site) -> Result<usize, String> {
     let (target, count) = match site {
         Site::LastChild(target, _) if image.arm64 => {
-            return Err(HookRefusal::NoArm64Entry(format!(
-                "no arm64 entry for the host's last child at {target:#x}"
-            )));
+            return Err(format!("no arm64 entry for the host's last child at {target:#x}"));
         }
         Site::Controls(target) => (target, CONTROLS_ARGUMENTS),
         Site::LastChild(target, _) => (target, HOST_ARGUMENTS),
     };
     if !image.arm64 {
-        crate::utils::arguments::forwards(image, target, count)
-            .map_err(|refusal| HookRefusal::Arguments(refusal.describe("hook target")))?;
+        crate::utils::arguments::forwards(image, target, count).map_err(|refusal| refusal.describe("hook target"))?;
     }
     Ok(target)
+}
+
+struct Targets {
+    site: Site,
+    hook: Result<usize, String>,
+    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+    panels_child: Option<Result<(usize, usize), String>>,
+    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+    render: Option<Result<(usize, usize), String>>,
+    inline: Option<Result<Inline, String>>,
+}
+
+fn targets(image: &Image) -> Result<Targets, String> {
+    let site = locate(image)?;
+    let hook = hook_target(image, site);
+    let inline = matches!(site, Site::LastChild(..)).then(|| inline_targets(image));
+    let window = |render: usize| {
+        render_window(image, render)
+            .map(|window| (render, window))
+            .map_err(|refusal| refusal.describe("the user panels render"))
+    };
+    let (panels_child, render) = match site {
+        _ if image.arm64 || hook.is_err() => (None, None),
+        Site::Controls(_) => {
+            let panels = locate_panels(image).and_then(|(child, render, calls)| {
+                crate::utils::arguments::forwards(image, child, HOST_ARGUMENTS)
+                    .map_err(|refusal| refusal.describe("the UserPanels child"))?;
+                Ok((child, render, calls))
+            });
+            let render = panels.clone().and_then(|(_, render, _)| window(render));
+            (Some(panels.map(|(child, _, calls)| (child, calls))), Some(render))
+        }
+        Site::LastChild(_, render) => (None, Some(window(render))),
+    };
+    Ok(Targets {
+        site,
+        hook,
+        panels_child,
+        render,
+        inline,
+    })
+}
+
+#[cfg(test)]
+fn report(targets: &Targets) -> crate::features::Located {
+    let at =
+        |part: &Option<Result<(usize, usize), String>>| part.as_ref().map(|part| part.as_ref().ok().map(|(at, _)| *at));
+    let hook = targets.hook.as_ref().ok().copied();
+    let mut found = match targets.site {
+        Site::Controls(_) => vec![Found::maybe("controls_hook", hook)],
+        Site::LastChild(..) => vec![Found::maybe("last_child_hook", hook)],
+    };
+    found.extend(at(&targets.panels_child).map(|child| Found::maybe("panels_child", child)));
+    let render = match targets.site {
+        Site::Controls(_) => "panels_render",
+        Site::LastChild(..) => "render",
+    };
+    found.extend(at(&targets.render).map(|at| Found::maybe(render, at)));
+    if let Some(inline) = &targets.inline {
+        let inline = inline.as_ref().ok();
+        found.extend([
+            Found::maybe("account_control", inline.map(|inline| inline.control)),
+            Found::maybe("account_child", inline.map(|inline| inline.child)),
+            Found::maybe("account_make_mut", inline.map(|inline| inline.make_mut)),
+            Found::maybe("account_push", inline.map(|inline| inline.push)),
+        ]);
+    }
+    if found.iter().all(|found| found.at.is_none()) {
+        let inline = targets.inline.as_ref().and_then(|inline| inline.as_ref().err());
+        let errors: Vec<&str> = targets
+            .hook
+            .as_ref()
+            .err()
+            .into_iter()
+            .chain(inline)
+            .map(String::as_str)
+            .collect();
+        return Err(errors.join(", ").into());
+    }
+    Ok(found)
 }
 
 // Builds that stack the user area as leyline cards in a "user-panels-host" Div get the row as that Div's last child.
@@ -1868,8 +1944,7 @@ fn inline_targets(image: &Image) -> Result<Inline, String> {
     Ok(inline)
 }
 
-fn install_inline(image: &Image) -> Result<Inline, String> {
-    let inline = inline_targets(image)?;
+fn install_inline(image: &Image, inline: Inline) -> Result<Inline, String> {
     let hooks = [
         (inline.control, control_detour as *const () as usize, &CONTROL_TRAMP),
         (inline.child, child_detour as *const () as usize, &CHILD_TRAMP),
@@ -2016,38 +2091,39 @@ core::arch::global_asm!(
     post = sym eq_user_area_post,
 );
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
-    let site = match locate(image) {
-        Ok(site) => site,
+    let targets = match targets(image) {
+        Ok(targets) => targets,
         Err(err) => return format!("user_area: {err}"),
     };
-    let inline = match site {
-        Site::Controls(_) => String::new(),
-        Site::LastChild(..) => match install_inline(image) {
-            Ok(inline) => {
-                let danger = match locate_danger(image, inline.control) {
-                    Ok(offset) => {
-                        DANGER_OFFSET.store(offset, Ordering::Relaxed);
-                        format!(", danger color at theme {offset:#x}")
-                    }
-                    Err(err) => format!(", {err}"),
-                };
-                let tooltips = install_tooltips(image, inline)
-                    .err()
-                    .map_or_else(String::new, |err| format!(", {err}"));
-                format!(
-                    ", plugin buttons in the account row at {:#x}{danger}{tooltips}",
-                    inline.child - image.base
-                )
-            }
-            Err(err) => format!(", {err}"),
-        },
+    let site = targets.site;
+    let inline = match targets
+        .inline
+        .map(|inline| inline.and_then(|inline| install_inline(image, inline)))
+    {
+        None => String::new(),
+        Some(Ok(inline)) => {
+            let danger = match locate_danger(image, inline.control) {
+                Ok(offset) => {
+                    DANGER_OFFSET.store(offset, Ordering::Relaxed);
+                    format!(", danger color at theme {offset:#x}")
+                }
+                Err(err) => format!(", {err}"),
+            };
+            let tooltips = install_tooltips(image, inline)
+                .err()
+                .map_or_else(String::new, |err| format!(", {err}"));
+            format!(
+                ", plugin buttons in the account row at {:#x}{danger}{tooltips}",
+                inline.child - image.base
+            )
+        }
+        Some(Err(err)) => format!(", {err}"),
     };
-    let target = match hook_target(image, site) {
+    let target = match targets.hook {
         Ok(target) => target,
-        Err(HookRefusal::NoArm64Entry(err)) => return format!("user_area: {err}{inline}"),
-        Err(HookRefusal::Arguments(err)) => return format!("user_area: {err}"),
+        Err(err) => return format!("user_area: {err}{inline}"),
     };
     #[cfg(target_arch = "aarch64")]
     let detour = eq_user_area_entry as *const () as usize;
@@ -2086,38 +2162,38 @@ pub fn install(image: &Image) -> String {
     #[cfg(target_arch = "aarch64")]
     let render = "";
     #[cfg(target_arch = "x86_64")]
-    let render = match site {
-        Site::Controls(_) => locate_panels(image).and_then(|(child, render, calls)| {
-            crate::utils::arguments::forwards(image, child, HOST_ARGUMENTS)
-                .map_err(|refusal| refusal.describe("the UserPanels child"))?;
+    let render = match targets.panels_child {
+        Some(Ok((child, calls))) => {
             // SAFETY: `child` adds a child to the Div the UserPanels render builds (sret `Div`), and the
             // detour forwards its three arguments.
-            let hook = unsafe { Hook::install(child, panels_child_detour as *const () as usize, &PANELS_CHILD_TRAMP) }
-                .map_err(|err| format!("UserPanels child hook failed at {child:#x}: {err}"))?;
-            std::mem::forget(hook);
-            PANELS_CHILD_CALLS.store(calls, Ordering::Relaxed);
-            Ok(render)
-        }),
-        Site::LastChild(_, render) => Ok(render),
+            match unsafe { Hook::install(child, panels_child_detour as *const () as usize, &PANELS_CHILD_TRAMP) } {
+                Ok(hook) => {
+                    std::mem::forget(hook);
+                    PANELS_CHILD_CALLS.store(calls, Ordering::Relaxed);
+                    targets.render
+                }
+                Err(err) => Some(Err(format!("UserPanels child hook failed at {child:#x}: {err}"))),
+            }
+        }
+        Some(Err(err)) => Some(Err(err)),
+        None => targets.render,
     };
     #[cfg(target_arch = "x86_64")]
     let render = match render {
-        Ok(render) => match render_window(image, render) {
-            Ok(window) => {
-                RENDER_WINDOW.store(window, Ordering::Relaxed);
-                // SAFETY: `render` starts the user panels render, and the detour forwards every argument the
-                // check counted.
-                match unsafe { Hook::install(render, render_detour as *const () as usize, &RENDER_TRAMP) } {
-                    Ok(hook) => {
-                        std::mem::forget(hook);
-                        format!(", its render at {:#x}", render - image.base)
-                    }
-                    Err(err) => format!(", render hook failed at {render:#x}: {err}"),
+        Some(Ok((render, window))) => {
+            RENDER_WINDOW.store(window, Ordering::Relaxed);
+            // SAFETY: `render` starts the user panels render, and the detour forwards every argument the
+            // check counted.
+            match unsafe { Hook::install(render, render_detour as *const () as usize, &RENDER_TRAMP) } {
+                Ok(hook) => {
+                    std::mem::forget(hook);
+                    format!(", its render at {:#x}", render - image.base)
                 }
+                Err(err) => format!(", render hook failed at {render:#x}: {err}"),
             }
-            Err(refusal) => format!(", {}", refusal.describe("the user panels render")),
-        },
-        Err(err) => format!(", {err}"),
+        }
+        Some(Err(err)) => format!(", {err}"),
+        None => String::new(),
     };
     format!("user_area: hooked {what} at {:#x}{render}{inline}", target - image.base)
 }
@@ -2143,9 +2219,12 @@ mod tests {
                 continue;
             };
             let mut pins = Pins::open(&image, "user_area");
-            match locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}")) {
+            let targets = targets(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let hook = targets.hook.as_ref().ok().map(|hook| Address(hook - image.base));
+            match targets.site {
                 Site::Controls(target) => {
                     pins.address("controls", target);
+                    pins.pin("controls_hook", hook);
                     let panels = locate_panels(&image).ok().filter(|_| !image.arm64);
                     pins.pin("panels_child", panels.map(|(child, ..)| Address(child - image.base)));
                     pins.pin(
@@ -2156,11 +2235,15 @@ mod tests {
                 }
                 Site::LastChild(target, render) => {
                     pins.address("last_child", target);
+                    pins.pin("last_child_hook", hook);
                     pins.address("render", render);
                     if !image.arm64 {
                         pins.pin("render_window", render_window(&image, render).ok().map(Index));
                     }
-                    let inline = locate_inline(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+                    let inline = targets
+                        .inline
+                        .unwrap_or_else(|| panic!("{variable}: no account row"))
+                        .unwrap_or_else(|err| panic!("{variable}: {err}"));
                     pins.address("account_control", inline.control);
                     pins.address("account_child", inline.child);
                     pins.address("account_make_mut", inline.make_mut);
@@ -2175,6 +2258,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_refused_host_hook_still_reports_the_account_row_install_hooks() {
+        let targets = Targets {
+            site: Site::LastChild(0x10, 0x20),
+            hook: Err("hook target reads 2 arguments, fewer than the 3 its hook passes on.".to_owned()),
+            panels_child: None,
+            render: None,
+            inline: Some(Ok(Inline {
+                control: 0x30,
+                child: 0x40,
+                make_mut: 0x50,
+                push: 0x60,
+            })),
+        };
+        let found = report(&targets).unwrap_or_else(|missed| panic!("{missed:?}"));
+        let found: Vec<(&str, Option<usize>)> = found.iter().map(|found| (found.name, found.at)).collect();
+        assert_eq!(
+            found,
+            [
+                ("last_child_hook", None),
+                ("account_control", Some(0x30)),
+                ("account_child", Some(0x40)),
+                ("account_make_mut", Some(0x50)),
+                ("account_push", Some(0x60)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_arm64_report_lists_the_account_row_install_hooks() {
+        use crate::features::{Arch, Platform, Target};
+        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+            return;
+        };
+        let target = Target {
+            platform: Platform::Macos,
+            arch: Arch::Arm64,
+        };
+        let found = (FEATURE.report.locate)(&image, target).unwrap_or_else(|missed| panic!("{missed:?}"));
+        let hooked: Vec<(&str, bool)> = found.iter().map(|found| (found.name, found.at.is_some())).collect();
+        assert_eq!(
+            hooked,
+            [
+                ("last_child_hook", false),
+                ("account_control", true),
+                ("account_child", true),
+                ("account_make_mut", true),
+                ("account_push", true),
+            ]
+        );
     }
 
     #[test]

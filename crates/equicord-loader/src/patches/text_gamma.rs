@@ -1,9 +1,16 @@
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Report};
 use crate::utils::image::Image;
 
 pub const FEATURE: Feature = Feature {
     name: "text_gamma",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(crate::features::TEXT_GAMMA.plugins, |image, _| {
+        Ok(vec![Found::new("display_key", locate_display_key(image)?)])
+    })
+    .on(crate::features::TEXT_GAMMA.runs_on),
 };
 
 pub fn locate_display_key(image: &Image) -> Result<usize, String> {

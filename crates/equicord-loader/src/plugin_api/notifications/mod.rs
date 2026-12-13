@@ -18,6 +18,8 @@ use crate::api::{SharedString, datastore, settings_model};
 use crate::components::gpui::interned_asset;
 #[cfg(any(windows, target_os = "macos"))]
 use crate::features::{Attach, Feature};
+#[cfg(all(test, any(windows, target_os = "macos")))]
+use crate::features::{Found, Report};
 use crate::log;
 use crate::plugins::natives;
 use crate::utils::arm64::{self, Ins};
@@ -28,6 +30,15 @@ use crate::utils::image::{Callees, Image, Slots, X86Jumps, X86Rule};
 pub const FEATURE: Feature = Feature {
     name: "notifications",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(crate::features::NOTIFICATIONS.plugins, |image, _| {
+        let [toast, flush] = locate(image)?;
+        Ok(vec![
+            Found::new("toast_path.0", toast),
+            Found::new("toast_path.1", flush),
+        ])
+    })
+    .on(crate::features::NOTIFICATIONS.runs_on),
 };
 
 type AppTask = Box<dyn FnOnce(*mut c_void) + Send>;

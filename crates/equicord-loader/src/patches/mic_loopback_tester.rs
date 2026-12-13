@@ -6,6 +6,8 @@ use serde_json::Value;
 
 use super::locate::{address_loads, functions_referencing, last_external_b, lea_sites_in, x86_code};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::plugin_api::notifications;
 use crate::plugins::natives;
 use crate::utils::image::{Callees, Image, Slots};
@@ -13,6 +15,10 @@ use crate::utils::image::{Callees, Image, Slots};
 pub const FEATURE: Feature = Feature {
     name: "mic_loopback_tester",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["MicLoopbackTester"]), |image, _| {
+        Ok(vec![Found::new("set_mic_test", entry(image)?)])
+    }),
 };
 
 static SET_MIC_TEST_FN: AtomicUsize = AtomicUsize::new(0);

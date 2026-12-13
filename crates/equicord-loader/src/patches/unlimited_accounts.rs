@@ -8,6 +8,8 @@ use super::locate::{
 };
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots};
@@ -15,6 +17,10 @@ use crate::utils::image::{Callees, Image, Slots};
 pub const FEATURE: Feature = Feature {
     name: "unlimited_accounts",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["UnlimitedAccounts"]), |image, _| {
+        Ok(vec![Found::new("can_add_account", locate_unlimited_accounts(image)?)])
+    }),
 };
 
 static UNLIMITED_ACC_TRAMP: AtomicUsize = AtomicUsize::new(0);

@@ -6,6 +6,8 @@ use iced_x86::{Code, ConditionCode, Decoder, DecoderOptions, Register};
 use super::BADGES;
 use crate::api::settings_model::{self, ANALYTICS};
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::arguments::{self, Abi, Refusal};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::hook::Hook;
@@ -14,6 +16,11 @@ use crate::utils::image::{Callees, Image, Slots, X86Rule};
 pub const FEATURE: Feature = Feature {
     name: "notrack",
     attach: Attach::line(install),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["NoTrack"]), |image, _| {
+        let ([gate, tracker], _) = locate(image)?;
+        Ok(vec![Found::new("gate", gate), Found::new("tracker", tracker)])
+    }),
 };
 
 static GATE_TRAMP: AtomicUsize = AtomicUsize::new(0);

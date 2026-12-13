@@ -7,12 +7,24 @@ use iced_x86::Mnemonic;
 use super::locate::{address_loads, external_callees_of, follow_tail_branches, unique_caller, x86_code};
 use crate::api::settings_model;
 use crate::features::{Attach, Feature};
+#[cfg(test)]
+use crate::features::{Found, Plugins, Report};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots};
 
 pub const FEATURE: Feature = Feature {
     name: "better_folders",
     attach: Attach::line(install).silent(),
+    #[cfg(test)]
+    report: Report::new(Plugins::Named(&["BetterFolders"]), |image, _| {
+        let folders = locate_better_folders(image)?;
+        hookable(image, &folders)?;
+        Ok(vec![
+            Found::new("toggle", folders.toggle_guild_folder),
+            Found::new("set_expanded", folders.set_guild_folder_expanded),
+            Found::new("collapse_all", folders.collapse_all_guild_folders),
+        ])
+    }),
 };
 
 static TOGGLE_FOLDER_TRAMP: AtomicUsize = AtomicUsize::new(0);
