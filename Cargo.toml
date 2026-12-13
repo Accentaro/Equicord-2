@@ -34,3 +34,13 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# The image tests and the locator report scan whole images. `just report` and equicord-images build them
+# here, optimized so they take seconds where they took minutes, while plain test builds keep their fast compile.
+[profile.images]
+inherits = "dev"
+opt-level = 1
+debug = false
+
+[profile.images.package."*"]
+opt-level = 3
