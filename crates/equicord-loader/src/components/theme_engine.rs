@@ -1434,18 +1434,18 @@ mod tests {
 
     #[test]
     fn locates_theme_engine_hooks_macho() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let targets = locate_theme_engine(&image).expect("theme engine targets");
-        let names = locate_token_names(&image, targets.layout.color_count()).expect("design token names");
+        let targets = locate_theme_engine(image).expect("theme engine targets");
+        let names = locate_token_names(image, targets.layout.color_count()).expect("design token names");
         assert!(names.is_sorted() && names.iter().any(|name| name == "white"));
         assert!(targets.mana_theme_current > image.base);
         assert!(targets.base_palette_for_theme > image.base);
         assert!(targets.palette_mix > image.base);
         assert_ne!(targets.base_palette_for_theme, targets.palette_mix);
-        let wrapper = locate_wrapper(&image, targets.mana_theme_current).expect("ManaTheme wrapper");
-        let mut pins = Pins::open(&image, "theme_engine");
+        let wrapper = locate_wrapper(image, targets.mana_theme_current).expect("ManaTheme wrapper");
+        let mut pins = Pins::open(image, "theme_engine");
         pins.address("mana_theme_current", targets.mana_theme_current);
         pins.address("base_palette_for_theme", targets.base_palette_for_theme);
         pins.address("palette_mix", targets.palette_mix);
@@ -1461,21 +1461,21 @@ mod tests {
     #[test]
     fn locates_the_mana_theme_getter_on_x86() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
-            let Some((_mem, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let targets = locate_theme_engine(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let names = locate_token_names(&image, targets.layout.color_count())
+            let targets = locate_theme_engine(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let names = locate_token_names(image, targets.layout.color_count())
                 .unwrap_or_else(|err| panic!("{variable}: {err}"));
             assert!(names.is_sorted() && names.iter().any(|name| name == "white"));
-            let mut pins = Pins::open(&image, "theme_engine");
+            let mut pins = Pins::open(image, "theme_engine");
             pins.address("mana_theme_current", targets.mana_theme_current);
             pins.address("base_palette_for_theme", targets.base_palette_for_theme);
             pins.address("palette_mix", targets.palette_mix);
-            crate::utils::arguments::forwards(&image, targets.mana_theme_current, 2)
+            crate::utils::arguments::forwards(image, targets.mana_theme_current, 2)
                 .unwrap_or_else(|refusal| panic!("{}", refusal.describe(variable)));
             let Some((wrapper, scopes)) =
-                locate_wrapper(&image, targets.mana_theme_current).unwrap_or_else(|err| panic!("{variable}: {err}"))
+                locate_wrapper(image, targets.mana_theme_current).unwrap_or_else(|err| panic!("{variable}: {err}"))
             else {
                 panic!("{variable}: ManaTheme wrapper missing");
             };
@@ -1484,7 +1484,7 @@ mod tests {
             pins.pin("static_theme_size", Size(targets.layout.static_theme_size));
             pins.pin("palette_offset", Offset(targets.layout.palette_offset));
             pins.pin("palette_size", Size(targets.layout.palette_size));
-            crate::utils::arguments::forwards(&image, wrapper, 1)
+            crate::utils::arguments::forwards(image, wrapper, 1)
                 .unwrap_or_else(|refusal| panic!("{}", refusal.describe(variable)));
         }
     }

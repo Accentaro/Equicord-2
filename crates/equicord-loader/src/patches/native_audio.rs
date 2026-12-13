@@ -316,18 +316,18 @@ mod tests {
         use crate::utils::arguments::{Abi, abi, forwards};
         use crate::utils::pins::{Address, Byte, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "native_audio");
-            let play_slots = if abi(&image) == Ok(Abi::Win64) { 8 } else { 7 };
-            let audio = locate_native_audio(&image)
+            let mut pins = Pins::open(image, "native_audio");
+            let play_slots = if abi(image) == Ok(Abi::Win64) { 8 } else { 7 };
+            let audio = locate_native_audio(image)
                 .ok()
-                .filter(|t| forwards(&image, t.play_bundled_core, play_slots).is_ok());
+                .filter(|t| forwards(image, t.play_bundled_core, play_slots).is_ok());
             pins.pin("play_bundled_core", audio.map(|t| at(t.play_bundled_core)));
             pins.pin("play_flag", audio.map(|t| Byte(u8::from(t.play_flag))));
         }
@@ -336,26 +336,26 @@ mod tests {
     #[test]
     fn locates_the_bundled_sounds() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let sounds = locate_bundled(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let sounds = locate_bundled(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
             let (_, bytes, len) = sounds.iter().find(|(name, ..)| name == "message1").unwrap();
             assert!(*len > 1000);
             assert!(matches!(image.read(*bytes, 3), Some(b"ID3" | [0xff, ..])));
-            crate::utils::pins::Pins::open(&image, "bundled_sounds")
+            crate::utils::pins::Pins::open(image, "bundled_sounds")
                 .pin("count", crate::utils::pins::Count(sounds.len()));
         }
     }
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let native_audio = locate_native_audio(&image).expect("NativeAudio");
+        let native_audio = locate_native_audio(image).expect("NativeAudio");
         assert!(native_audio.play_bundled_core > image.base);
-        let mut pins = crate::utils::pins::Pins::open(&image, "native_audio");
+        let mut pins = crate::utils::pins::Pins::open(image, "native_audio");
         pins.address("play_bundled_core", native_audio.play_bundled_core);
         pins.pin("play_flag", crate::utils::pins::Byte(u8::from(native_audio.play_flag)));
     }

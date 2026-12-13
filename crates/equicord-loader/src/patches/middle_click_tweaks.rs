@@ -518,37 +518,37 @@ mod tests {
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let mid_click = locate_middle_click_tweaks(&image).expect("MiddleClickTweaks");
+        let mid_click = locate_middle_click_tweaks(image).expect("MiddleClickTweaks");
         assert!(mid_click.mac_open_url > image.base && mid_click.platform_open_url > image.base);
         assert_ne!(mid_click.mac_open_url, mid_click.platform_open_url);
-        let mut pins = crate::utils::pins::Pins::open(&image, "middle_click_tweaks");
+        let mut pins = crate::utils::pins::Pins::open(image, "middle_click_tweaks");
         pins.address("mac_open_url", mid_click.mac_open_url);
         pins.address("platform_open_url", mid_click.platform_open_url);
     }
 
     #[test]
     fn locates_the_toolbox_input_hook() {
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
             return;
         };
-        let dispatch_event = dispatch_entry(&image).unwrap_or_else(|err| panic!("toolbox input: {err}"));
-        crate::utils::pins::Pins::open(&image, "toolbox_input").address("dispatch_event", dispatch_event);
+        let dispatch_event = dispatch_entry(image).unwrap_or_else(|err| panic!("toolbox input: {err}"));
+        crate::utils::pins::Pins::open(image, "toolbox_input").address("dispatch_event", dispatch_event);
     }
 
     #[test]
     fn locates_the_x86_hooks() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "middle_click_tweaks");
-            pins.pin("dispatch_event", dispatch_entry(&image).ok().map(at));
-            let open_url = open_url_entry(&image).ok();
+            let mut pins = Pins::open(image, "middle_click_tweaks");
+            pins.pin("dispatch_event", dispatch_entry(image).ok().map(at));
+            let open_url = open_url_entry(image).ok();
             pins.pin(
                 "open_target",
                 open_url.and_then(|open_url| match open_url {

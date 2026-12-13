@@ -279,11 +279,11 @@ mod tests {
     #[test]
     fn locates_the_navigation() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let found = super::locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = crate::utils::pins::Pins::open(&image, "open_channel");
+            let found = super::locate(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = crate::utils::pins::Pins::open(image, "open_channel");
             pins.address("show_channel", found.show);
             pins.address("open_channel_link", found.open);
             pins.address("update_entity", found.update);

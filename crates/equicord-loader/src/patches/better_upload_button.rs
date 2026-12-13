@@ -178,12 +178,12 @@ mod tests {
     fn locates_on_attach_click() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "better_upload_button");
-            pins.pin("on_attach_click", locate_better_upload_button(&image).ok().map(at));
+            let mut pins = Pins::open(image, "better_upload_button");
+            pins.pin("on_attach_click", locate_better_upload_button(image).ok().map(at));
         }
     }
 }

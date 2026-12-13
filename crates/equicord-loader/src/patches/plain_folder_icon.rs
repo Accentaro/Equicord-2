@@ -138,26 +138,26 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "plain_folder_icon");
-            pins.pin("branch", locate_plain_folder_icon(&image).ok().map(|t| at(t.site)));
+            let mut pins = Pins::open(image, "plain_folder_icon");
+            pins.pin("branch", locate_plain_folder_icon(image).ok().map(|t| at(t.site)));
         }
     }
 
     #[test]
     fn locates_the_arm64_hooks() {
         use crate::utils::pins::{Address, Pins};
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let mut pins = Pins::open(&image, "plain_folder_icon");
-        let plain_folder = locate_plain_folder_icon(&image).expect("PlainFolderIcon");
+        let mut pins = Pins::open(image, "plain_folder_icon");
+        let plain_folder = locate_plain_folder_icon(image).expect("PlainFolderIcon");
         assert!(plain_folder.site > image.base && plain_folder.orig_word != plain_folder.enabled_word);
         pins.pin("branch", Address(plain_folder.site - image.base));
     }

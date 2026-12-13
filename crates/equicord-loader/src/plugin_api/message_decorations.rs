@@ -1939,18 +1939,18 @@ mod tests {
     #[test]
     fn locates_message_row_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_mem, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let target = locate_message_row_render(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let fields = locate_row_fields(&image, target).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "message_row");
+            let target = locate_message_row_render(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let fields = locate_row_fields(image, target).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "message_row");
             pins.address("render", target);
             pins.pin("message_offset", Offset(fields.message));
             pins.pin("id_offset", Offset(fields.id));
             if !image.arm64 {
                 assert_eq!(
-                    crate::utils::arguments::forwards(&image, target, ARGUMENTS),
+                    crate::utils::arguments::forwards(image, target, ARGUMENTS),
                     Ok(()),
                     "{variable}"
                 );
@@ -1961,12 +1961,12 @@ mod tests {
     #[test]
     fn locates_message_row_theme() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_mem, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let target = locate_message_row_render(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let found = locate_message_row_theme_resolve(&image, target).ok();
-            let mut pins = Pins::open(&image, "message_row_theme");
+            let target = locate_message_row_render(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let found = locate_message_row_theme_resolve(image, target).ok();
+            let mut pins = Pins::open(image, "message_row_theme");
             pins.pin("with_flags", found.map(|theme| Address(theme.addr - image.base)));
             pins.pin("palette_offset", found.map(|theme| Offset(theme.palette_off)));
             pins.pin("flag_offset", found.map(|theme| Offset(theme.flag1_off)));
@@ -1977,7 +1977,7 @@ mod tests {
                 continue;
             };
             assert_eq!(
-                crate::utils::arguments::forwards(&image, theme.addr, THEME_ARGUMENTS),
+                crate::utils::arguments::forwards(image, theme.addr, THEME_ARGUMENTS),
                 Ok(()),
                 "{variable}"
             );
@@ -1994,7 +1994,7 @@ mod tests {
             };
             let allocates_the_box = decode(from, to)
                 .iter()
-                .filter_map(|ins| gpui::call_target(&image, ins))
+                .filter_map(|ins| gpui::call_target(image, ins))
                 .filter_map(|callee| image.function_bounds(callee))
                 .any(|(start, end)| {
                     decode(start, end).iter().any(|ins| {

@@ -951,20 +951,20 @@ mod tests {
     fn locates_channel_permissions_hooks() {
         use crate::utils::pins::{Address, Offset, Pins, Size};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let targets = locate(&image).unwrap();
+            let targets = locate(image).unwrap();
             if !image.arm64 {
-                forwards(&image, targets.state_mut, 1)
-                    .and(forwards(&image, targets.advanced_page, 4))
-                    .and(forwards(&image, targets.advanced_header, 2))
-                    .and(forwards(&image, targets.simple_view_layout, 2))
-                    .and(forwards(&image, targets.perms_adapter, 4))
+                forwards(image, targets.state_mut, 1)
+                    .and(forwards(image, targets.advanced_page, 4))
+                    .and(forwards(image, targets.advanced_header, 2))
+                    .and(forwards(image, targets.simple_view_layout, 2))
+                    .and(forwards(image, targets.perms_adapter, 4))
                     .unwrap_or_else(|refusal| panic!("{}", refusal.describe(variable)));
             }
             let at = |addr: usize| Address(addr - image.base);
-            let mut pins = Pins::open(&image, "advanced_permissions");
+            let mut pins = Pins::open(image, "advanced_permissions");
             pins.pin("state_mut", Some(at(targets.state_mut)));
             pins.pin("expanded_offset", Some(Offset(targets.expanded)));
             pins.pin("state_size", Some(Size(targets.state_size)));

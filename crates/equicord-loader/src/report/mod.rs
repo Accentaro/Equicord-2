@@ -21,11 +21,11 @@
 //! many locators side by side, each on its own thread for at most `LOCATE_LIMIT` (120 s). The locators and
 //! the declared patches of one platform share `PLATFORM_BUDGET` (10 minutes). One that times out under what
 //! is left of it is reported as not run with that reason, and once it is spent the rest are reported as not
-//! run. Reading the image comes before the budget and has no time limit. Building its index tables comes
-//! next, one thread per table, also outside the budget, with `LOCATE_LIMIT`. A thread that ran out of time is
-//! left running and keeps its platform's image until it ends. Both files are written before the platforms
-//! start and again as each one ends, with the platforms still running marked pending, so a run that is killed
-//! leaves what it found so far.
+//! run. Reading the image comes before the budget and has no time limit. It is the copy the other image tests
+//! share, read once and kept until the test process ends. Building its index tables comes next, one thread
+//! per table, also outside the budget, with `LOCATE_LIMIT`. A thread that ran out of time is left running.
+//! Both files are written before the platforms start and again as each one ends, with the platforms still
+//! running marked pending, so a run that is killed leaves what it found so far.
 //!
 //! The JSON (schema 1) is one object:
 //!
@@ -62,7 +62,7 @@ use std::num::NonZeroUsize;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -721,20 +721,14 @@ fn declared_features(
         .collect()
 }
 
-struct Loaded {
-    image: Image,
-    _memory: Vec<u64>,
-}
-
 fn run_platform(
     platform: Platform,
-    loaded: Arc<Loaded>,
+    image: &'static Image,
     version: Option<String>,
     builtins: &[Builtin],
     plugins: &BTreeMap<&'static str, Affected>,
     workers: NonZeroUsize,
 ) -> Result<Ran, String> {
-    let image = &loaded.image;
     let identity = pins::identity(image).map_err(|error| format!("{}: {error}", platform.variable()))?;
     if identity.platform != platform {
         return Err(format!(
@@ -751,8 +745,7 @@ fn run_platform(
     let reference = identity
         .reference()
         .map_err(|error| format!("The pins for {} cannot be read: {error}", platform.name()))?;
-    let index = Arc::clone(&loaded);
-    guarded("index", LOCATE_LIMIT, move || index.image.build_tables()).map_err(|stopped| match stopped {
+    guarded("index", LOCATE_LIMIT, move || image.build_tables()).map_err(|stopped| match stopped {
         Stopped::Panicked(message) => format!(
             "The index of the {} image could not be built: {message}",
             platform.name()
@@ -775,10 +768,7 @@ fn run_platform(
         .collect();
     let answers = side_by_side(workers, &located, |feature| {
         let locate = feature.report.locate;
-        let loaded = Arc::clone(&loaded);
-        run_before(deadline, feature.name, move || {
-            rvas(&loaded.image, locate(&loaded.image, target))
-        })
+        run_before(deadline, feature.name, move || rvas(image, locate(image, target)))
     })
     .map_err(|error| format!("The locator threads for {} did not start: {error}.", platform.name()))?;
     let mut features: Vec<FeatureReport> = located
@@ -804,14 +794,13 @@ fn run_platform(
         .iter()
         .map(|builtin| (builtin.name.clone(), builtin.patches.clone()))
         .collect();
-    let declared_image = Arc::clone(&loaded);
     let located = match time_left(deadline) {
         Some(limit) => guarded("declared", limit.duration(), move || {
             let plugins: Vec<(&str, &[Value])> = in_order
                 .iter()
                 .map(|(name, patches)| (name.as_str(), patches.as_slice()))
                 .collect();
-            declared::locate_in_order(&declared_image.image, platform, &plugins)
+            declared::locate_in_order(image, platform, &plugins)
         })
         .map_err(|cut| stopped(cut, limit)),
         None => Err(Outcome::NotRun(BUDGET_SPENT.to_owned())),
@@ -844,14 +833,13 @@ fn version(path: &Path) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn load(platform: Platform) -> Result<(Arc<Loaded>, Option<String>), String> {
+fn load(platform: Platform) -> Result<(&'static Image, Option<String>), String> {
     let variable = platform.variable();
     let path = std::env::var_os(variable).ok_or_else(|| format!("{variable} is not set."))?;
-    let loaded = catch_unwind(|| crate::utils::image::testing::load(variable))
+    let image = catch_unwind(|| crate::utils::image::testing::load(variable))
         .map_err(|panic| format!("{variable} cannot be read: {}", panic_message(panic.as_ref())))?;
-    let (memory, image) = loaded.ok_or_else(|| format!("{variable} is not set."))?;
-    let loaded = Loaded { image, _memory: memory };
-    Ok((Arc::new(loaded), version(Path::new(&path))))
+    let image = image.ok_or_else(|| format!("{variable} is not set."))?;
+    Ok((image, version(Path::new(&path))))
 }
 
 fn write(folder: &Path, report: &Report) -> Result<(), String> {
@@ -908,8 +896,8 @@ fn run(folder: &Path) -> (Report, Vec<String>) {
                         .as_ref()
                         .map_err(String::clone)
                         .and_then(|(builtins, plugins)| {
-                            let (loaded, version) = load(platform)?;
-                            run_platform(platform, loaded, version, builtins, plugins, workers)
+                            let (image, version) = load(platform)?;
+                            run_platform(platform, image, version, builtins, plugins, workers)
                         });
                     let _ = finished.send((index, ran, started.elapsed()));
                 });

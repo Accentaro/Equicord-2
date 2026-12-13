@@ -289,20 +289,20 @@ fn arm64_operations(image: &Image, entry: usize, end: usize) -> Option<(usize, u
 #[test]
 fn surface_transform_locates_the_native_scene_replay_and_paint_records() {
     for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+        let Some(image) = crate::utils::image::testing::load(variable) else {
             continue;
         };
-        let replay = Replay::locate(&image).unwrap_or_else(|| panic!("{variable}: scene replay was not resolved"));
+        let replay = Replay::locate(image).unwrap_or_else(|| panic!("{variable}: scene replay was not resolved"));
         assert_eq!(image.function_start(replay.entry), Some(replay.entry));
         assert_eq!(replay.operations, 0x640);
         assert_eq!(replay.operation_size, 256);
         assert_eq!(replay.next_scene, 0xdf8);
         let step = replay.next_scene - 16;
         assert!(
-            super::surface_cache_accesses::Accesses::paint(&image, replay.window_reuse, step).is_some(),
+            super::surface_cache_accesses::Accesses::paint(image, replay.window_reuse, step).is_some(),
             "{variable}: native paint access log was not resolved",
         );
-        if let Err(error) = crate::utils::arguments::forwards(&image, replay.window_reuse, 2) {
+        if let Err(error) = crate::utils::arguments::forwards(image, replay.window_reuse, 2) {
             panic!("{variable}: {}", error.describe("Window::reuse_paint"));
         }
         let header = (replay.next_scene + replay.operations) / size_of::<usize>();

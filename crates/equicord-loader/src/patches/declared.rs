@@ -626,24 +626,24 @@ mod tests {
         let (find, scope) = super::PINNED[0];
         let patch = json!({ "find": find, "skip": "load" });
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let site = locate(&image, Target::HOST.platform, &patch, &[]).unwrap();
+            let site = locate(image, Target::HOST.platform, &patch, &[]).unwrap();
             assert_eq!(site.original.len(), site.replace.len(), "{variable}");
             assert_eq!(
-                guards_the_load(&image, patch["find"].as_str().unwrap(), &site),
+                guards_the_load(image, patch["find"].as_str().unwrap(), &site),
                 Ok(()),
                 "{variable}"
             );
-            let mut pins = Pins::open(&image, scope);
+            let mut pins = Pins::open(image, scope);
             pins.address("site", site.addr);
             pins.list("original", site.original.iter().copied().map(Byte));
             pins.list("replace", site.replace.iter().copied().map(Byte));
             drop(pins);
 
             let taken = [(site.addr, site.replace.len())];
-            let refused = locate(&image, Target::HOST.platform, &patch, &taken).err().unwrap();
+            let refused = locate(image, Target::HOST.platform, &patch, &taken).err().unwrap();
             let at = format!("{:#x}", site.addr);
             assert_eq!(
                 refused,
@@ -662,7 +662,7 @@ mod tests {
                 "replace": "90 90"
             });
             let load =
-                |plugin, patch: &serde_json::Value| super::load(&image, plugin, std::slice::from_ref(patch), false);
+                |plugin, patch: &serde_json::Value| super::load(image, plugin, std::slice::from_ref(patch), false);
             assert_eq!(
                 load("TestGateFirst", &patch).unwrap(),
                 format!("TestGateFirst: patch 0 at {at}")
@@ -676,7 +676,7 @@ mod tests {
                 format!("TestGateThird: patch 0 skipped, TestGateFirst declares a patch at {at}")
             );
             for plugin in ["TestGateFirst", "TestGateSecond", "TestGateThird"] {
-                assert!(super::load(&image, plugin, &[], false).is_none());
+                assert!(super::load(image, plugin, &[], false).is_none());
             }
         }
     }

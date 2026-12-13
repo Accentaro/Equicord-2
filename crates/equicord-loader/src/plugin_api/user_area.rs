@@ -2215,17 +2215,17 @@ mod tests {
     #[test]
     fn locates_user_area_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_mem, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let mut pins = Pins::open(&image, "user_area");
-            let targets = targets(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "user_area");
+            let targets = targets(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
             let hook = targets.hook.as_ref().ok().map(|hook| Address(hook - image.base));
             match targets.site {
                 Site::Controls(target) => {
                     pins.address("controls", target);
                     pins.pin("controls_hook", hook);
-                    let panels = locate_panels(&image).ok().filter(|_| !image.arm64);
+                    let panels = locate_panels(image).ok().filter(|_| !image.arm64);
                     pins.pin("panels_child", panels.map(|(child, ..)| Address(child - image.base)));
                     pins.pin(
                         "panels_render",
@@ -2238,7 +2238,7 @@ mod tests {
                     pins.pin("last_child_hook", hook);
                     pins.address("render", render);
                     if !image.arm64 {
-                        pins.pin("render_window", render_window(&image, render).ok().map(Index));
+                        pins.pin("render_window", render_window(image, render).ok().map(Index));
                     }
                     let inline = targets
                         .inline
@@ -2248,11 +2248,10 @@ mod tests {
                     pins.address("account_child", inline.child);
                     pins.address("account_make_mut", inline.make_mut);
                     pins.address("account_push", inline.push);
-                    let danger =
-                        locate_danger(&image, inline.control).unwrap_or_else(|err| panic!("{variable}: {err}"));
+                    let danger = locate_danger(image, inline.control).unwrap_or_else(|err| panic!("{variable}: {err}"));
                     pins.pin("danger_color_offset", Offset(danger));
                     let (settings, tooltip) =
-                        locate_tooltips(&image, inline).unwrap_or_else(|err| panic!("{variable}: {err}"));
+                        locate_tooltips(image, inline).unwrap_or_else(|err| panic!("{variable}: {err}"));
                     pins.address("settings_button", settings);
                     pins.address("tooltip", tooltip);
                 }
@@ -2291,14 +2290,14 @@ mod tests {
     #[test]
     fn the_arm64_report_lists_the_account_row_install_hooks() {
         use crate::features::{Arch, Platform, Target};
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
         let target = Target {
             platform: Platform::Macos,
             arch: Arch::Arm64,
         };
-        let found = (FEATURE.report.locate)(&image, target).unwrap_or_else(|missed| panic!("{missed:?}"));
+        let found = (FEATURE.report.locate)(image, target).unwrap_or_else(|missed| panic!("{missed:?}"));
         let hooked: Vec<(&str, bool)> = found.iter().map(|found| (found.name, found.at.is_some())).collect();
         assert_eq!(
             hooked,
@@ -2315,42 +2314,38 @@ mod tests {
     #[test]
     fn the_x86_hook_targets_forward_their_arguments() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
-            let Some((_mem, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let (target, count) = match locate(&image).unwrap() {
+            let (target, count) = match locate(image).unwrap() {
                 Site::Controls(target) => {
-                    if let Ok((child, render, _)) = locate_panels(&image) {
-                        assert_eq!(
-                            crate::utils::arguments::forwards(&image, child, 3),
-                            Ok(()),
-                            "{variable}"
-                        );
-                        assert!(render_window(&image, render).is_ok(), "{variable}");
+                    if let Ok((child, render, _)) = locate_panels(image) {
+                        assert_eq!(crate::utils::arguments::forwards(image, child, 3), Ok(()), "{variable}");
+                        assert!(render_window(image, render).is_ok(), "{variable}");
                     }
                     (target, 8)
                 }
                 Site::LastChild(target, render) => {
-                    assert!(render_window(&image, render).is_ok(), "{variable}");
-                    let inline = locate_inline(&image).unwrap();
+                    assert!(render_window(image, render).is_ok(), "{variable}");
+                    let inline = locate_inline(image).unwrap();
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, inline.control, 4),
+                        crate::utils::arguments::forwards(image, inline.control, 4),
                         Ok(()),
                         "{variable}"
                     );
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, inline.child, 2),
+                        crate::utils::arguments::forwards(image, inline.child, 2),
                         Ok(()),
                         "{variable}"
                     );
-                    let (settings, tooltip) = locate_tooltips(&image, inline).unwrap();
+                    let (settings, tooltip) = locate_tooltips(image, inline).unwrap();
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, settings, 4),
+                        crate::utils::arguments::forwards(image, settings, 4),
                         Ok(()),
                         "{variable}"
                     );
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, tooltip, 5),
+                        crate::utils::arguments::forwards(image, tooltip, 5),
                         Ok(()),
                         "{variable}"
                     );
@@ -2358,7 +2353,7 @@ mod tests {
                 }
             };
             assert_eq!(
-                crate::utils::arguments::forwards(&image, target, count),
+                crate::utils::arguments::forwards(image, target, count),
                 Ok(()),
                 "{variable}"
             );

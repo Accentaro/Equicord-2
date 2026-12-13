@@ -1195,11 +1195,11 @@ mod tests {
     #[test]
     fn locates_the_badge_row_and_its_profile_user() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let row = locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "badges");
+            let row = locate(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "badges");
             pins.address("row", row.builder);
             pins.pin("user_offset", Offset(row.user_offset));
             if let Some(items) = row.items {
@@ -1208,7 +1208,7 @@ mod tests {
                 pins.pin("image", items.image.map(|at| Address(at - image.base)));
                 if !image.arm64 {
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, items.build, 6),
+                        crate::utils::arguments::forwards(image, items.build, 6),
                         Ok(()),
                         "{variable}"
                     );
@@ -1216,7 +1216,7 @@ mod tests {
             }
             if !image.arm64 {
                 assert_eq!(
-                    crate::utils::arguments::forwards(&image, row.builder, 7),
+                    crate::utils::arguments::forwards(image, row.builder, 7),
                     Ok(()),
                     "{variable}"
                 );

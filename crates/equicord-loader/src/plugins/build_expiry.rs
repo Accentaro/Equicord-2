@@ -256,12 +256,12 @@ mod tests {
     fn locates_the_expiry_state() {
         for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
             let variable = platform.variable();
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let (at, never) = locate(&image, platform).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            let (at, never) = locate(image, platform).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
             assert_eq!(never.len(), 8, "{variable}");
-            Pins::open(&image, "build_expiry").address("state", at);
+            Pins::open(image, "build_expiry").address("state", at);
         }
     }
 }

@@ -21,10 +21,10 @@ pub(super) fn prepare(image: &Image) -> Result<(), &'static str> {
 
 #[test]
 fn surface_targets_locate_the_rendered_gpui_hitboxes() {
-    let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+    let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
         return;
     };
-    assert!(Records::resolve(&image).is_ok());
+    assert!(Records::resolve(image).is_ok());
 }
 
 pub(in crate::components::gpui) unsafe fn rendered_hits(

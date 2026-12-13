@@ -3760,14 +3760,14 @@ mod tests {
     #[test]
     fn locates_hover_style() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let basics = locate::basics(&image).unwrap();
+            let basics = locate::basics(image).unwrap();
             let (default, style, behaviour, scroll, size, group, _) =
-                prepare_hover(&image, basics.text_block, basics.div_new).unwrap();
+                prepare_hover(image, basics.text_block, basics.div_new).unwrap();
             let (group, group_hover) = group.unwrap();
-            let mut pins = Pins::open(&image, "gpui.hover");
+            let mut pins = Pins::open(image, "gpui.hover");
             pins.address("default_style", default);
             pins.pin("style_offset", Offset(style));
             pins.pin("behaviour_offset", Offset(behaviour));
@@ -3814,13 +3814,13 @@ mod tests {
     #[test]
     fn locates_dismiss() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let basics = locate::basics(&image).unwrap();
-            let (mouse_down, element_id, views, notify) = prepare_dismiss(&image, basics.into_any).unwrap();
+            let basics = locate::basics(image).unwrap();
+            let (mouse_down, element_id, views, notify) = prepare_dismiss(image, basics.into_any).unwrap();
             assert!(views[0] < views[1], "{variable}");
-            let mut pins = Pins::open(&image, "gpui.dismiss");
+            let mut pins = Pins::open(image, "gpui.dismiss");
             pins.pin("mouse_down_offset", Offset(mouse_down));
             pins.pin("element_id_offset", Offset(element_id));
             pins.address("app_notify", notify);
@@ -3831,12 +3831,12 @@ mod tests {
     #[test]
     fn locates_overlay() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let basics = locate::basics(&image).unwrap();
-            let (into_any, interactivity) = prepare_overlay(&image, basics.style_mut).unwrap();
-            let mut pins = Pins::open(&image, "gpui.overlay");
+            let basics = locate::basics(image).unwrap();
+            let (into_any, interactivity) = prepare_overlay(image, basics.style_mut).unwrap();
+            let mut pins = Pins::open(image, "gpui.overlay");
             pins.address("deferred_into_any", into_any);
             pins.pin("interactivity_offset", Offset(interactivity));
         }
@@ -3845,11 +3845,11 @@ mod tests {
     #[test]
     fn locates_clipboard() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let (read, text, item_drops, text_drops) = prepare_clipboard(&image).unwrap();
-            let mut pins = Pins::open(&image, "gpui.clipboard");
+            let (read, text, item_drops, text_drops) = prepare_clipboard(image).unwrap();
+            let mut pins = Pins::open(image, "gpui.clipboard");
             pins.address("read", read);
             pins.address("text", text);
             pins.addresses("item_drops", item_drops);
@@ -3860,12 +3860,12 @@ mod tests {
     #[test]
     fn locates_controls() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let basics = locate::basics(&image).unwrap();
-            let controls = controls(&image, &basics).unwrap();
-            let mut pins = Pins::open(&image, "gpui.controls");
+            let basics = locate::basics(image).unwrap();
+            let controls = controls(image, &basics).unwrap();
+            let mut pins = Pins::open(image, "gpui.controls");
             pins.pin("switch_label_offset", Offset(controls.switch_label));
             pins.pin("switch_description_offset", Offset(controls.switch_description));
             pins.pin("button_scale_offset", Offset(controls.button_scale));
@@ -3876,16 +3876,16 @@ mod tests {
     #[test]
     fn locates_button_and_switch_fields() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let basics = locate::basics(&image).unwrap();
-            let controls = controls(&image, &basics).unwrap();
+            let basics = locate::basics(image).unwrap();
+            let controls = controls(image, &basics).unwrap();
             let builders = &controls.builders;
-            let (icon, button_disabled) = prepare_button_fields(&image, builders.button_size).unwrap();
-            let disabled = prepare_switch_disabled(&image, builders.switch_new, builders.switch_size).unwrap();
-            let names = locate::icon_names(&image, "icons/Settings.svg").unwrap();
-            let mut pins = Pins::open(&image, "gpui.fields");
+            let (icon, button_disabled) = prepare_button_fields(image, builders.button_size).unwrap();
+            let disabled = prepare_switch_disabled(image, builders.switch_new, builders.switch_size).unwrap();
+            let names = locate::icon_names(image, "icons/Settings.svg").unwrap();
+            let mut pins = Pins::open(image, "gpui.fields");
             pins.pin("button_icon_offset", Offset(icon));
             pins.pin("button_disabled_offset", Offset(button_disabled));
             pins.pin("switch_disabled_offset", Offset(disabled));

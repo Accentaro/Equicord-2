@@ -311,27 +311,27 @@ mod tests {
         use crate::utils::arguments::forwards;
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "no_role_headers");
-            let roles = locate_no_role_headers(&image).ok();
+            let mut pins = Pins::open(image, "no_role_headers");
+            let roles = locate_no_role_headers(image).ok();
             pins.pin(
                 "header_height",
                 roles
-                    .filter(|t| forwards(&image, t.height_fn, 0).is_ok())
+                    .filter(|t| forwards(image, t.height_fn, 0).is_ok())
                     .map(|t| at(t.height_fn)),
             );
             pins.pin(
                 "row_render",
                 roles
                     .filter(|t| {
-                        forwards(&image, t.row_render_fn, 7)
-                            .or_else(|_| forwards(&image, t.row_render_fn, 9))
+                        forwards(image, t.row_render_fn, 7)
+                            .or_else(|_| forwards(image, t.row_render_fn, 9))
                             .is_ok()
                     })
                     .map(|t| at(t.row_render_fn)),
@@ -342,12 +342,12 @@ mod tests {
     #[test]
     fn locates_the_arm64_hooks() {
         use crate::utils::pins::{Address, Pins};
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
         let at = |address: usize| Address(address - image.base);
-        let mut pins = Pins::open(&image, "no_role_headers");
-        let no_roles = locate_no_role_headers(&image).expect("NoRoleHeaders");
+        let mut pins = Pins::open(image, "no_role_headers");
+        let no_roles = locate_no_role_headers(image).expect("NoRoleHeaders");
         assert!(no_roles.height_fn > image.base && no_roles.row_render_fn > image.base);
         pins.pin("header_height", at(no_roles.height_fn));
         pins.pin("row_render", at(no_roles.row_render_fn));

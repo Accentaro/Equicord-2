@@ -1332,23 +1332,23 @@ mod tests {
     #[test]
     fn locates_the_frame_handler() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let frame = super::frame(&image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
-            Pins::open(&image, "gateway").address("frame_handler", frame);
+            let frame = super::frame(image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            Pins::open(image, "gateway").address("frame_handler", frame);
         }
     }
 
     #[test]
     fn locates_the_session_tick_and_deadline() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let frame = super::frame(&image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
-            let wake = super::wake(&image, frame).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
-            let mut pins = Pins::open(&image, "gateway_wake");
+            let frame = super::frame(image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            let wake = super::wake(image, frame).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            let mut pins = Pins::open(image, "gateway_wake");
             pins.address("tick", wake.tick);
             pins.address("deadline", wake.deadline);
         }
@@ -1357,18 +1357,18 @@ mod tests {
     #[test]
     fn locates_the_outbound_gateway_hooks() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let fh = super::frame(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let out = super::locate_outbound(&image, fh).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "gateway_outbound");
+            let fh = super::frame(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let out = super::locate_outbound(image, fh).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "gateway_outbound");
             pins.address("encode", out.encode);
             pins.pin("push_fg", out.push_fg.map(|at| Address(at - image.base)));
             pins.address("events_push", out.events_push);
             pins.address("alloc", out.alloc);
             pins.address("drop_string", out.drop_string);
-            if let (Ok(Abi::Win64), Err(err)) = (super::arguments::abi(&image), &out.commands) {
+            if let (Ok(Abi::Win64), Err(err)) = (super::arguments::abi(image), &out.commands) {
                 panic!("{variable}: {err}");
             }
             let commands = out.commands.as_ref().ok();

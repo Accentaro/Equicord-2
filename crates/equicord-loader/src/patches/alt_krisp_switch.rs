@@ -391,15 +391,15 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "alt_krisp_switch");
-            let krisp = locate_alt_krisp_switch(&image).ok();
+            let mut pins = Pins::open(image, "alt_krisp_switch");
+            let krisp = locate_alt_krisp_switch(image).ok();
             pins.pin("popout_switch_on_change", krisp.map(|t| at(t.popout_switch_on_change)));
             pins.pin(
                 "set_voice_processing_patch",
@@ -410,13 +410,13 @@ mod tests {
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let alt_krisp = locate_alt_krisp_switch(&image).expect("AltKrispSwitch");
+        let alt_krisp = locate_alt_krisp_switch(image).expect("AltKrispSwitch");
         assert!(alt_krisp.popout_switch_on_change > image.base);
         assert!(alt_krisp.set_voice_processing_patch > image.base);
-        let mut pins = crate::utils::pins::Pins::open(&image, "alt_krisp_switch");
+        let mut pins = crate::utils::pins::Pins::open(image, "alt_krisp_switch");
         pins.address("popout_switch_on_change", alt_krisp.popout_switch_on_change);
         pins.address("set_voice_processing_patch", alt_krisp.set_voice_processing_patch);
     }

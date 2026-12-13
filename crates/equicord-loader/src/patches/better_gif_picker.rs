@@ -309,18 +309,18 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Offset, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "better_gif_picker");
-            let gif = locate_better_gif_picker(&image).ok().filter(|t| {
+            let mut pins = Pins::open(image, "better_gif_picker");
+            let gif = locate_better_gif_picker(image).ok().filter(|t| {
                 use crate::utils::arguments::forwards;
-                forwards(&image, t.gif_picker_new_start, 5)
-                    .and(forwards(&image, t.load_favorites, 4))
+                forwards(image, t.gif_picker_new_start, 5)
+                    .and(forwards(image, t.load_favorites, 4))
                     .is_ok()
             });
             pins.pin("load_favorites", gif.map(|t| at(t.load_favorites)));
@@ -332,12 +332,12 @@ mod tests {
     #[test]
     fn locates_the_arm64_hooks() {
         use crate::utils::pins::{Address, Offset, Pins};
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
         let at = |address: usize| Address(address - image.base);
-        let mut pins = Pins::open(&image, "better_gif_picker");
-        let gif_picker = locate_better_gif_picker(&image).expect("BetterGifPicker");
+        let mut pins = Pins::open(image, "better_gif_picker");
+        let gif_picker = locate_better_gif_picker(image).expect("BetterGifPicker");
         assert!(gif_picker.load_favorites > image.base);
         assert!(gif_picker.gif_picker_new_end > gif_picker.gif_picker_new_start);
         assert!((0x100..=0x800).contains(&gif_picker.mode_off));

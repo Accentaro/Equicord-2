@@ -277,12 +277,12 @@ mod tests {
     fn locates_the_sites() {
         use crate::utils::pins::{Address, Index, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let found = locate_streaming_codec_disabler(&image).ok();
-            let mut pins = Pins::open(&image, "streaming_codec_disabler");
+            let found = locate_streaming_codec_disabler(image).ok();
+            let mut pins = Pins::open(image, "streaming_codec_disabler");
             pins.pin("build_video_codec_offers", found.map(|f| at(f.build)));
             pins.pin("h264_forced_bit", found.map(|f| Index(f.h264_forced_bit)));
         }

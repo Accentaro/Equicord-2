@@ -277,19 +277,19 @@ mod tests {
     fn locates_the_link_checks() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let found = locate(&image).ok().filter(|t| {
-                forwards(&image, t.suspicious_download, 3)
-                    .and(forwards(&image, t.trusted_domain, 3))
+            let found = locate(image).ok().filter(|t| {
+                forwards(image, t.suspicious_download, 3)
+                    .and(forwards(image, t.trusted_domain, 3))
                     .is_ok()
             });
-            let mut pins = Pins::open(&image, "always_trust");
+            let mut pins = Pins::open(image, "always_trust");
             pins.pin("suspicious_download", found.map(|t| at(t.suspicious_download)));
             pins.pin("trusted_domain", found.map(|t| at(t.trusted_domain)));
-            pins.pin("server_name_check", locate_name_check(&image).ok().map(|c| at(c.site)));
+            pins.pin("server_name_check", locate_name_check(image).ok().map(|c| at(c.site)));
         }
     }
 }

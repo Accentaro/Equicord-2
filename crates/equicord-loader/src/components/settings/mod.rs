@@ -1093,24 +1093,24 @@ mod tests {
     #[test]
     fn locates_settings_content_scroll_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let target = locate_settings_content_scroll(&image).expect("settings content scroll renderer");
+            let target = locate_settings_content_scroll(image).expect("settings content scroll renderer");
             if !image.arm64 {
-                assert_eq!(arguments::forwards(&image, target, 5), Ok(()), "{variable}");
+                assert_eq!(arguments::forwards(image, target, 5), Ok(()), "{variable}");
             }
-            Pins::open(&image, "settings.scroll").address("renderer", target);
+            Pins::open(image, "settings.scroll").address("renderer", target);
         }
     }
 
     #[test]
     fn page_icons_are_native() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let sidebar = gpui::sidebar(&image, &PAGE_LABELS.map(|(_, _, icon)| icon));
+            let sidebar = gpui::sidebar(image, &PAGE_LABELS.map(|(_, _, icon)| icon));
             assert!(sidebar.is_ok(), "{variable}: {:?}", sidebar.err());
         }
     }
@@ -1123,10 +1123,10 @@ mod tests {
     #[test]
     fn the_write_plan_moves_reads_then_bounds_then_tests_from_the_bytes_in_the_image() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let sidebar = gpui::sidebar(&image, &PAGE_LABELS.map(|(_, _, icon)| icon)).unwrap();
+            let sidebar = gpui::sidebar(image, &PAGE_LABELS.map(|(_, _, icon)| icon)).unwrap();
             assert_eq!(sidebar.entry, 0x40, "{variable}");
             assert_eq!(sidebar.table_end, sidebar.table + 0x180, "{variable}");
             let reloc = sidebar.table + 0x10_0000;
@@ -1202,7 +1202,7 @@ mod tests {
                     start = start.filter(|_| write.site == Site::TableStart);
                 }
             }
-            Pins::open(&image, "settings.writes").addresses("operands", plan.iter().map(|write| write.at));
+            Pins::open(image, "settings.writes").addresses("operands", plan.iter().map(|write| write.at));
         }
     }
 
@@ -1367,12 +1367,12 @@ mod tests {
     #[test]
     fn the_section_render_reads_the_six_arguments_its_detour_forwards() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let sidebar = gpui::sidebar(&image, &PAGE_LABELS.map(|(_, _, icon)| icon)).unwrap();
+            let sidebar = gpui::sidebar(image, &PAGE_LABELS.map(|(_, _, icon)| icon)).unwrap();
             assert_eq!(
-                arguments::forwards(&image, sidebar.render, SECTION_ARGUMENTS),
+                arguments::forwards(image, sidebar.render, SECTION_ARGUMENTS),
                 Ok(()),
                 "{variable}"
             );
@@ -1390,10 +1390,10 @@ mod tests {
 
     #[test]
     fn arm64_sidebar_table_and_last_section_writes_reencode_cleanly() {
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let sidebar = gpui::sidebar(&image, &PAGE_LABELS.map(|(_, _, icon)| icon)).unwrap();
+        let sidebar = gpui::sidebar(image, &PAGE_LABELS.map(|(_, _, icon)| icon)).unwrap();
         assert_eq!(sidebar.entry, 0x40);
         assert_eq!(sidebar.table_end, sidebar.table + 0x180);
         assert_eq!(sidebar.native_starts, Vec::<usize>::new());
@@ -1402,7 +1402,7 @@ mod tests {
         assert!(!sidebar.icon_sites.is_empty());
         let reloc = sidebar.table + 0x10_0000;
         let icon_table = reloc + 0x1c0;
-        let plan = super::arm64_section_plan(&image, &sidebar, reloc, icon_table).unwrap();
+        let plan = super::arm64_section_plan(image, &sidebar, reloc, icon_table).unwrap();
         for read in &sidebar.table_reads {
             let site = read.start;
             let adrp_w = plan.iter().find(|w| w.at == site).unwrap();

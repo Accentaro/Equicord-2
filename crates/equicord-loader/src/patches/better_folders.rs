@@ -480,19 +480,19 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "better_folders");
-            let folders = locate_better_folders(&image).ok().filter(|t| {
+            let mut pins = Pins::open(image, "better_folders");
+            let folders = locate_better_folders(image).ok().filter(|t| {
                 use crate::utils::arguments::forwards;
-                forwards(&image, t.toggle_guild_folder, 3)
-                    .and(forwards(&image, t.set_guild_folder_expanded, 3))
-                    .and(forwards(&image, t.collapse_all_guild_folders, 1))
+                forwards(image, t.toggle_guild_folder, 3)
+                    .and(forwards(image, t.set_guild_folder_expanded, 3))
+                    .and(forwards(image, t.collapse_all_guild_folders, 1))
                     .is_ok()
             });
             pins.pin("toggle", folders.map(|t| at(t.toggle_guild_folder)));
@@ -504,12 +504,12 @@ mod tests {
     #[test]
     fn locates_the_arm64_hooks() {
         use crate::utils::pins::{Address, Pins};
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
         let at = |address: usize| Address(address - image.base);
-        let mut pins = Pins::open(&image, "better_folders");
-        let folders = locate_better_folders(&image).expect("BetterFolders");
+        let mut pins = Pins::open(image, "better_folders");
+        let folders = locate_better_folders(image).expect("BetterFolders");
         assert!(folders.toggle_guild_folder > image.base);
         assert!(folders.collapse_all_guild_folders > image.base);
         assert!(folders.set_guild_folder_expanded > image.base);

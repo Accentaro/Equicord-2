@@ -1127,7 +1127,7 @@ a.items.1 = 0x20
     }
 
     fn opened_scopes(folder: &Path, scopes: &mut Vec<String>) {
-        const OPEN: &str = "Pins::open(&image, \"";
+        const OPEN: &str = "Pins::open(image, \"";
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {

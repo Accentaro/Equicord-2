@@ -594,12 +594,12 @@ mod tests {
     fn locates_the_status_line_and_the_activity_art() {
         use crate::utils::pins::{Address, Offset, Pins, Size};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let rows = locate(&image).expect(variable);
+            let rows = locate(image).expect(variable);
             let targets = rows[0];
-            let mut pins = Pins::open(&image, "better_activities");
+            let mut pins = Pins::open(image, "better_activities");
             if let Some(popout) = rows.iter().find(|row| row.status != targets.status) {
                 pins.pin("popout.status_offset", Offset(popout.status));
             }

@@ -1207,17 +1207,17 @@ fn install(image: &Image) -> String {
 fn locates_composer_expression_picker() {
     use crate::utils::{image::testing::load, pins::Pins};
 
-    let Some((_memory, image)) = load("EQUICORD_TEST_PE") else {
+    let Some(image) = load("EQUICORD_TEST_PE") else {
         return;
     };
-    let routes = locate(&image).expect("expression picker");
-    let mut pins = Pins::open(&image, "expression_picker");
+    let routes = locate(image).expect("expression picker");
+    let mut pins = Pins::open(image, "expression_picker");
     pins.address("stock_click", routes.stock_click);
     pins.address("tabs", routes.tabs.0);
-    let _ = locate_sticker_context(&image, locate_sticker_preview(&image).unwrap()).expect("native sticker context");
+    let _ = locate_sticker_context(image, locate_sticker_preview(image).unwrap()).expect("native sticker context");
     pins.address(
         "sticker_preview",
-        locate_sticker_preview(&image).expect("native sticker preview"),
+        locate_sticker_preview(image).expect("native sticker preview"),
     );
     pins.address("panel", routes.panel.0);
     pins.address("root", routes.root.0);

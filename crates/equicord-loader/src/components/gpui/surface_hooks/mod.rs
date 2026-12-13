@@ -647,20 +647,20 @@ unsafe fn layout_constraints(out: *const u8, fields: &ComputedFields) -> ([Optio
 }
 #[test]
 fn locates_the_surface_style_hooks_on_phoenix() {
-    let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+    let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
         return;
     };
-    let basics = super::locate::basics(&image).expect("native GPUI builders");
-    let _controls = super::controls(&image, &basics).expect("native GPUI controls for surface listeners");
-    let pointer = surface_input::locate(&image).expect("native pointer listener vectors and growth");
+    let basics = super::locate::basics(image).expect("native GPUI builders");
+    let _controls = super::controls(image, &basics).expect("native GPUI controls for surface listeners");
+    let pointer = surface_input::locate(image).expect("native pointer listener vectors and growth");
     assert!(
         pointer.window_position_available(),
         "Window::mouse_position unavailable"
     );
-    let _targets = surface_targets::locate(&image).expect("native Div hitbox state");
-    let _focus = surface_focus::locate(&image).expect("native focus registration and rendered focus");
-    let sites = locate::surface_style(&image, &basics).expect("native surface style resolver");
-    let paint = locate::prepaint(&image, basics.into_any).expect("native surface geometry");
+    let _targets = surface_targets::locate(image).expect("native Div hitbox state");
+    let _focus = surface_focus::locate(image).expect("native focus registration and rendered focus");
+    let sites = locate::surface_style(image, &basics).expect("native surface style resolver");
+    let paint = locate::prepaint(image, basics.into_any).expect("native surface geometry");
     let (_, _, stack) = sites
         .translation
         .as_ref()
@@ -672,7 +672,7 @@ fn locates_the_surface_style_hooks_on_phoenix() {
         .as_ref()
         .expect("native hitbox lookup")
         .assert_hit_order();
-    let draw = locate::draw(&image).expect("native surface redraw");
+    let draw = locate::draw(image).expect("native surface redraw");
     assert!(sites.paint.is_some(), "Drawable<Div>::paint ancestry hook");
     assert!(style::field("opacity", &sites.style).is_some());
     assert!(style::field("display", &sites.style).is_some());

@@ -3715,15 +3715,15 @@ mod tests {
         assert_eq!(row_last_section_tests(&decoded(0x1000, &other)), Vec::<usize>::new());
     }
 
-    fn located(variable: &str) -> Option<(Vec<u64>, Image, Builders)> {
-        let (memory, image) = load(variable)?;
-        let basics = basics(&image).unwrap();
-        let builders = builders(&image, &basics, size_of::<super::super::Switch>(), 0x400, 0x600).unwrap();
-        let sidebar = sidebar(&image, &SIDEBAR_ICONS).unwrap();
+    fn located(variable: &str) -> Option<Builders> {
+        let image = load(variable)?;
+        let basics = basics(image).unwrap();
+        let builders = builders(image, &basics, size_of::<super::super::Switch>(), 0x400, 0x600).unwrap();
+        let sidebar = sidebar(image, &SIDEBAR_ICONS).unwrap();
         let (svg, raster) = (builders.svg.as_ref().unwrap(), builders.raster.as_ref().unwrap());
         assert!(sidebar.last_native_page > 0 && sidebar.last_native_page < 100);
 
-        let mut pins = Pins::open(&image, "gpui.builders");
+        let mut pins = Pins::open(image, "gpui.builders");
         for (name, at) in [
             ("div_new", basics.div_new),
             ("location", basics.location),
@@ -3794,7 +3794,7 @@ mod tests {
         drop(pins);
 
         let s = &sidebar;
-        let mut pins = Pins::open(&image, "settings.sidebar");
+        let mut pins = Pins::open(image, "settings.sidebar");
         for (name, at) in [
             ("render", s.render),
             ("nav", s.nav),
@@ -3804,7 +3804,7 @@ mod tests {
             ("parent", s.parent),
             ("table", s.table),
             ("icon_table", s.icon_table),
-            ("asset_loader", asset_loader(&image).unwrap()),
+            ("asset_loader", asset_loader(image).unwrap()),
         ] {
             pins.address(name, at);
         }
@@ -3829,12 +3829,12 @@ mod tests {
         pins.addresses("last_section_tests", s.last_section_tests.iter().copied());
         pins.addresses("icon_sites", s.icon_sites.iter().copied());
         drop(pins);
-        Some((memory, image, builders))
+        Some(builders)
     }
 
     #[test]
     fn locates_windows_builders() {
-        let Some((_memory, _image, builders)) = located("EQUICORD_TEST_PE") else {
+        let Some(builders) = located("EQUICORD_TEST_PE") else {
             return;
         };
         assert_eq!(builders.raster.map(|raster| raster.fourth), Ok(RasterArg::App));

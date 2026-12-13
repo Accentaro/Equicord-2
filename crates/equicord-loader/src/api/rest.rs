@@ -3824,11 +3824,11 @@ mod tests {
     fn spawn_reads_no_argument_past_the_six_its_detour_forwards() {
         use crate::utils::arguments::{Refusal, forwards};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let [spawn, _] = super::native::spawn(&image).unwrap();
-            let checked = forwards(&image, spawn, 6);
+            let [spawn, _] = super::native::spawn(image).unwrap();
+            let checked = forwards(image, spawn, 6);
             assert!(
                 matches!(checked, Ok(()) | Err(Refusal::Fewer { .. })),
                 "{variable}: {checked:?}"
@@ -3839,16 +3839,16 @@ mod tests {
     #[test]
     fn locates_rest_functions() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let [spawn, join_drop] = super::native::spawn(&image).unwrap();
-            let native = super::native::resolve(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let [spawn, join_drop] = super::native::spawn(image).unwrap();
+            let native = super::native::resolve(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
             assert_eq!(native.join_drop, join_drop);
             if let Err(err) = native.layout() {
                 panic!("{variable}: {err}");
             }
-            let mut pins = Pins::open(&image, "rest.native");
+            let mut pins = Pins::open(image, "rest.native");
             pins.address("spawn", spawn);
             pins.address("join_drop", join_drop);
             pins.address("send_bytes", native.send_bytes);
@@ -3856,7 +3856,7 @@ mod tests {
             pins.address("error_drop", native.error_drop);
             pins.address("body", native.body);
             pins.address("static_bytes", native.static_bytes.address());
-            let token = super::native::token_field(&image).unwrap();
+            let token = super::native::token_field(image).unwrap();
             pins.pin("token.client_offset", Offset(token.client));
             pins.pin("token.no_token_offset", Offset(token.no_token));
             pins.pin("reply.bytes_offset", Offset(native.reply.bytes));
@@ -3870,12 +3870,12 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn locates_external_functions() {
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
             return;
         };
-        let native = super::native::resolve(&image).unwrap();
-        let external = super::native::resolve_external(&image, native.box_drop).unwrap();
-        let mut pins = Pins::open(&image, "rest.external");
+        let native = super::native::resolve(image).unwrap();
+        let external = super::native::resolve_external(image, native.box_drop).unwrap();
+        let mut pins = Pins::open(image, "rest.external");
         pins.address("execute", external.execute);
         pins.address("header_map", external.header_map);
         pins.address("insert", external.insert);
@@ -3889,7 +3889,7 @@ mod tests {
     #[test]
     fn locates_the_request_options_and_phoenixs_defaults_for_them() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let routes: Vec<usize> = image
@@ -3898,10 +3898,10 @@ mod tests {
                 .flat_map(|at| image.lea_refs(at))
                 .collect();
             let (_, layout) =
-                super::native::request_options(&image, &routes).unwrap_or_else(|err| panic!("{variable}: {err}"));
+                super::native::request_options(image, &routes).unwrap_or_else(|err| panic!("{variable}: {err}"));
             let layout = layout.unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let defaults = super::native::saved_messages_defaults(&image, &routes, layout.size).unwrap();
-            let mut pins = Pins::open(&image, "rest.options");
+            let defaults = super::native::saved_messages_defaults(image, &routes, layout.size).unwrap();
+            let mut pins = Pins::open(image, "rest.options");
             pins.pin("size", Size(layout.size));
             pins.pin("content_type_offset", Offset(layout.content_type));
             pins.pin("parts_content_type_offset", layout.parts_content_type.map(Offset));
@@ -4681,7 +4681,7 @@ mod tests {
             return;
         };
         let image = map(path.as_ref());
-        let (_memory, loaded) = crate::utils::image::testing::load("EQUICORD_TEST_PE").unwrap();
+        let loaded = crate::utils::image::testing::load("EQUICORD_TEST_PE").unwrap();
         assert!(crate::patches::gateway::install(&image).starts_with("gateway: hooked"));
         assert!(super::native::install(&image).starts_with("rest: spawn hooked"));
         assert!(crate::patches::typing::install(&image).starts_with("typing: hooked at "));
@@ -4697,7 +4697,7 @@ mod tests {
             ]
             .map(|va| va - image.base)
         };
-        assert_eq!(rvas(&image), rvas(&loaded));
+        assert_eq!(rvas(&image), rvas(loaded));
         let applied = crate::bridge::patch_builtins(&image);
         let [line] = &applied[..] else {
             panic!("{applied:?}");

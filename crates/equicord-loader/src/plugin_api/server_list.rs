@@ -1441,30 +1441,30 @@ mod tests {
     #[test]
     fn locates_server_list_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let mut pins = Pins::open(&image, "server_list");
+            let mut pins = Pins::open(image, "server_list");
             let found = |anchor, count| {
-                super::entry(&image, anchor, count)
+                super::entry(image, anchor, count)
                     .ok()
                     .map(|at| Address(at - image.base))
             };
             pins.pin("item_renderer", found(b"rail-home", super::ITEM_ARGUMENTS));
             pins.pin("renderer", found(b"rail-add-menu", super::ADD_ARGUMENTS));
-            let list = super::list(&image).ok();
+            let list = super::list(image).ok();
             pins.pin("list_offset", list.map(|list| Offset(list.field)));
             pins.pin("items_kind_offset", list.map(|list| Offset(list.kind)));
             pins.pin("items_offset", list.map(|list| Offset(list.items)));
             pins.pin("remeasure", list.map(|list| Address(list.remeasure - image.base)));
             pins.pin("offset_of", list.map(|list| Address(list.offset_of - image.base)));
-            let rail = super::rail(&image).ok();
+            let rail = super::rail(image).ok();
             pins.pin("rail_items_offset", rail.map(|rail| Offset(rail.items)));
             pins.pin("separator_kind", rail.map(|rail| Index(rail.separator as usize)));
-            pins.pin("icon_face", super::face(&image).ok().map(|at| Address(at - image.base)));
+            pins.pin("icon_face", super::face(image).ok().map(|at| Address(at - image.base)));
             pins.pin(
                 "badge_count_format",
-                super::badge_text(&image).ok().map(|at| Address(at - image.base)),
+                super::badge_text(image).ok().map(|at| Address(at - image.base)),
             );
         }
     }

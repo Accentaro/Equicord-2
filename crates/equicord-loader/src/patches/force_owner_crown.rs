@@ -409,11 +409,11 @@ mod tests {
     #[test]
     fn locates_the_member_rows_and_the_owner_flag() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let mut pins = Pins::open(&image, "force_owner_crown");
-            let targets = entry(&image).expect(variable);
+            let mut pins = Pins::open(image, "force_owner_crown");
+            let targets = entry(image).expect(variable);
             pins.list("rows", targets.rows.iter().map(|row| Address(row.at - image.base)));
             let first = &targets.rows[0];
             pins.pin("user_id_offset", Offset(first.user_id));

@@ -170,13 +170,13 @@ mod tests {
     #[test]
     fn locates_the_platform_binds() {
         use crate::utils::pins::{Address, Pins};
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_ELF") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_ELF") else {
             return;
         };
-        let mut pins = Pins::open(&image, "global_shortcuts");
+        let mut pins = Pins::open(image, "global_shortcuts");
         pins.pin(
             "platform_binds",
-            locate_platform_binds(&image)
+            locate_platform_binds(image)
                 .ok()
                 .map(|address| Address(address - image.base)),
         );

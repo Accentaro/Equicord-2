@@ -264,11 +264,11 @@ fn surface_transform_updates_only_verified_native_sprite_matrix_fields() {
     use crate::components::gpui::surface_transform::{Transform, origin};
 
     for fixture in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let replay = Replay::locate(&image).unwrap();
-        let sites = SpritePaint::locate(&image, replay.entry)
+        let replay = Replay::locate(image).unwrap();
+        let sites = SpritePaint::locate(image, replay.entry)
             .unwrap_or_else(|| panic!("{fixture}: native sprite geometry unavailable"));
         assert_ne!(sites.insertion, sites.geometry);
         assert!(sites.quads, "{fixture}: native quad geometry unavailable");

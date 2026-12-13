@@ -548,10 +548,10 @@ fn surface_targets_use_the_full_hitbox_stride_on_current_canary() {
         ("EQUICORD_TEST_ELF", 48),
         ("EQUICORD_TEST_MACHO", 48),
     ] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let records = Records::resolve(&image).unwrap_or_else(|error| panic!("{fixture}: {error}"));
+        let records = Records::resolve(image).unwrap_or_else(|error| panic!("{fixture}: {error}"));
         assert_eq!(records.stride, expected_stride, "{fixture}");
         if fixture != "EQUICORD_TEST_PE" {
             // The native cache copies 48-byte hitboxes from this Window field.

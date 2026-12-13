@@ -121,11 +121,11 @@ mod tests {
     #[test]
     fn locates_the_access_fn() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let access = super::access(&image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
-            Pins::open(&image, "gate").address("access", access);
+            let access = super::access(image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            Pins::open(image, "gate").address("access", access);
         }
     }
 }

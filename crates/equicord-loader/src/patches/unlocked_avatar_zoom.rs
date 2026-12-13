@@ -385,12 +385,12 @@ mod tests {
     fn locates_the_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "unlocked_avatar_zoom");
-            let zoom = locate_unlocked_avatar_zoom(&image).ok();
+            let mut pins = Pins::open(image, "unlocked_avatar_zoom");
+            let zoom = locate_unlocked_avatar_zoom(image).ok();
             pins.pin("slider_max", zoom.clone().map(|t| at(t.slider_max_site)));
             pins.pin("set_zoom_max", zoom.map(|t| at(t.set_zoom_max_site)));
         }

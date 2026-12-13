@@ -335,10 +335,10 @@ fn arm64_reduce_motion(image: &Image, entry: usize) -> Option<usize> {
 #[test]
 fn surface_animation_locates_the_native_frame_request_on_canary() {
     for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+        let Some(image) = crate::utils::image::testing::load(variable) else {
             continue;
         };
-        let request = FrameRequest::locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+        let request = FrameRequest::locate(image).unwrap_or_else(|error| panic!("{variable}: {error}"));
         assert_eq!(request.view_count, 0x2ca8, "{variable}");
         let views = [5u64, 10, 12];
         let count = request.view_count / size_of::<usize>();

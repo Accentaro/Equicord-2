@@ -202,14 +202,14 @@ mod tests {
     fn locates_the_profile_popout_and_the_full_profile() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let targets = locate(&image).unwrap();
+            let targets = locate(image).unwrap();
             if !image.arm64 {
-                forwards(&image, targets.popout, 4).unwrap_or_else(|refusal| panic!("{}", refusal.describe(variable)));
+                forwards(image, targets.popout, 4).unwrap_or_else(|refusal| panic!("{}", refusal.describe(variable)));
             }
-            let mut pins = Pins::open(&image, "always_expand_profiles");
+            let mut pins = Pins::open(image, "always_expand_profiles");
             pins.pin("popout", Some(Address(targets.popout - image.base)));
             pins.pin("modal", Some(Address(targets.modal - image.base)));
             pins.pin("drop_view", Some(Address(targets.drop_view - image.base)));

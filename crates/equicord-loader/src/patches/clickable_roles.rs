@@ -764,25 +764,25 @@ mod tests {
     fn locates_the_role_pill_the_member_row_and_the_adapters() {
         use crate::utils::pins::{Address, Offset, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "clickable_roles");
-            let pill = unique(functions_referencing(&image, b"\rprofile-role-\xc0"), "role pill");
-            let row = unique(functions_referencing(&image, b"member-group-host"), "member list row");
-            let click = locate_click(&image).ok();
+            let mut pins = Pins::open(image, "clickable_roles");
+            let pill = unique(functions_referencing(image, b"\rprofile-role-\xc0"), "role pill");
+            let row = unique(functions_referencing(image, b"member-group-host"), "member list row");
+            let click = locate_click(image).ok();
             pins.pin("pill", Some(at(pill.unwrap())));
             pins.pin("row", Some(at(row.unwrap())));
             pins.pin(
                 "roles_adapter",
-                Some(at(locate_adapter(&image, MESSAGE_TYPES[0]).unwrap())),
+                Some(at(locate_adapter(image, MESSAGE_TYPES[0]).unwrap())),
             );
             pins.pin(
                 "members_adapter",
-                Some(at(locate_adapter(&image, MESSAGE_TYPES[1]).unwrap())),
+                Some(at(locate_adapter(image, MESSAGE_TYPES[1]).unwrap())),
             );
-            for (index, listener) in locate_listeners(&image).expect(variable).into_iter().enumerate() {
+            for (index, listener) in locate_listeners(image).expect(variable).into_iter().enumerate() {
                 pins.pin(&format!("listeners.{index}"), Some(at(listener)));
             }
             pins.pin("make_mut", click.map(|c| at(c.make_mut)));

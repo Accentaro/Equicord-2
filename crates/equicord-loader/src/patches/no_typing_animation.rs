@@ -297,18 +297,18 @@ mod tests {
     fn locates_the_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "no_typing_animation");
+            let mut pins = Pins::open(image, "no_typing_animation");
             if image.arm64 {
-                let typing = locate_no_typing_animation(&image).ok();
+                let typing = locate_no_typing_animation(image).ok();
                 pins.pin("typing_dots_render", typing.map(|t| at(t.typing_dots_render)));
                 pins.pin("run_pulse_animation", typing.map(|t| at(t.run_pulse_animation)));
                 continue;
             }
-            pins.pin("pulse_config", locate_typing_pulse_config(&image).ok().map(at));
+            pins.pin("pulse_config", locate_typing_pulse_config(image).ok().map(at));
         }
     }
 }

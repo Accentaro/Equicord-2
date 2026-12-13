@@ -581,19 +581,19 @@ fn arm64_refinement(image: &Image, start: usize, end: usize, style: usize) -> Op
 #[test]
 fn locates_native_surface_resolver_on_desktop_images() {
     for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+        let Some(image) = crate::utils::image::testing::load(variable) else {
             continue;
         };
-        let basics = locate::basics(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
-        let resolver = locate(&image, &basics).unwrap_or_else(|error| panic!("{variable}: {error}"));
+        let basics = locate::basics(image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+        let resolver = locate(image, &basics).unwrap_or_else(|error| panic!("{variable}: {error}"));
         assert_ne!(resolver.entry, resolver.refine, "{variable}");
         assert_ne!(resolver.div_interactivity, 0, "{variable}");
         assert!(
-            element_id(&image, basics.into_any).is_some(),
+            element_id(image, basics.into_any).is_some(),
             "{variable}: the Drawable layout and prepaint methods must agree on the native ElementId"
         );
-        let layout = locate::Layout::resolve(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
-        let fields = super::surface_style_layout::ComputedFields::locate(&image, resolver.refine, &layout)
+        let layout = locate::Layout::resolve(image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+        let fields = super::surface_style_layout::ComputedFields::locate(image, resolver.refine, &layout)
             .unwrap_or_else(|| panic!("{variable}: native Style copy fields unavailable"));
         assert!(fields.display.is_some(), "{variable}: display");
         assert!(fields.position.is_some(), "{variable}: position");

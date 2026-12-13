@@ -338,11 +338,11 @@ mod tests {
     fn locates_the_file_staging() {
         use crate::utils::pins::Pins;
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let found = locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "auto_zipper");
+            let found = locate(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "auto_zipper");
             pins.address("stage", found.stage);
             pins.address("add", found.add);
             pins.address("drop", found.dropped);

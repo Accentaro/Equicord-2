@@ -353,11 +353,11 @@ mod tests {
     #[test]
     fn locates_header_bar_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let found = super::entry(&image).ok().map(|at| Address(at - image.base));
-            Pins::open(&image, "header_bar").pin("renderer", found);
+            let found = super::entry(image).ok().map(|at| Address(at - image.base));
+            Pins::open(image, "header_bar").pin("renderer", found);
         }
     }
 }

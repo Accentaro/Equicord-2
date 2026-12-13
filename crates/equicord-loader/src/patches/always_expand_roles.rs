@@ -153,16 +153,16 @@ mod tests {
     fn locates_the_visible_role_count_and_the_toggle() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let targets = locate(&image).unwrap();
+            let targets = locate(image).unwrap();
             if !image.arm64 {
-                forwards(&image, targets.visible, 6)
-                    .and(forwards(&image, targets.toggle, 4))
+                forwards(image, targets.visible, 6)
+                    .and(forwards(image, targets.toggle, 4))
                     .unwrap_or_else(|refusal| panic!("{}", refusal.describe(variable)));
             }
-            let mut pins = Pins::open(&image, "always_expand_roles");
+            let mut pins = Pins::open(image, "always_expand_roles");
             pins.pin("visible", Some(Address(targets.visible - image.base)));
             pins.pin("toggle", Some(Address(targets.toggle - image.base)));
         }

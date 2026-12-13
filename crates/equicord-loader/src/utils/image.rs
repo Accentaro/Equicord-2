@@ -1853,11 +1853,33 @@ pub fn choose<C, T: PartialEq>(
 #[cfg(test)]
 pub(crate) mod testing {
     use super::Image;
+    use crate::features::Platform;
     use std::io::{Read, Seek, SeekFrom};
+    use std::sync::OnceLock;
 
     const MAX_IMAGE_BYTES: usize = 2 << 30;
+    const PLATFORMS: [Platform; 3] = [Platform::Windows, Platform::Linux, Platform::Macos];
 
-    pub fn load(variable: &str) -> Option<(Vec<u64>, Image)> {
+    /// The memory an image was read into, and the image over it.
+    pub type OwnCopy = (Vec<u64>, Image);
+
+    static LOADED: [OnceLock<Option<OwnCopy>>; PLATFORMS.len()] = [const { OnceLock::new() }; PLATFORMS.len()];
+
+    /// The image `variable` names, read once per test process and shared by every test that only reads it,
+    /// together with its index tables.
+    pub fn load(variable: &str) -> Option<&'static Image> {
+        let slot = PLATFORMS
+            .iter()
+            .position(|platform| platform.variable() == variable)
+            .unwrap_or_else(|| panic!("{variable} does not name the test image of any platform."));
+        LOADED[slot]
+            .get_or_init(|| own_copy(variable))
+            .as_ref()
+            .map(|(_, image)| image)
+    }
+
+    /// A copy of the image `variable` names that only the caller holds, for a test that writes to its memory.
+    pub fn own_copy(variable: &str) -> Option<OwnCopy> {
         let Ok(path) = std::env::var(variable) else {
             println!("{variable} is not set, skipping");
             return None;
@@ -1999,7 +2021,7 @@ mod tests {
 
     #[test]
     fn finds_locations_by_column_on_any_line() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_PE") else {
+        let Some(image) = load("EQUICORD_TEST_PE") else {
             return;
         };
         let at_column = |file: &[u8], col: u32| {
@@ -2014,13 +2036,13 @@ mod tests {
         assert_eq!(at_column(b"messages.rs", 79), found);
         assert_eq!(at_column(b"ops/messages.rs", 79), found);
         assert!(at_column(b"ops\\messages.rs", 78).is_empty());
-        Pins::open(&image, "image.messages_location").address("column_79", image.base + found[0]);
+        Pins::open(image, "image.messages_location").address("column_79", image.base + found[0]);
     }
 
     #[test]
     fn locates_typing_entry_through_its_location() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
             let locations = image.locations_at_column(b"ops/typing.rs", 14);
@@ -2028,7 +2050,7 @@ mod tests {
             let refs = image.lea_refs(locations[0]);
             assert_eq!(refs.len(), 1);
             let (start, end) = image.function_bounds(refs[0]).unwrap();
-            let mut pins = Pins::open(&image, "image.typing_location");
+            let mut pins = Pins::open(image, "image.typing_location");
             pins.address("location", locations[0]);
             pins.address("lea", refs[0]);
             pins.address("function", start);
@@ -2335,12 +2357,18 @@ mod tests {
     #[test]
     fn every_platform_image_saves_its_answers() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some((_memory, image)) = super::testing::own_copy(variable) else {
                 continue;
             };
             assert!(image.build().is_ok(), "{variable} has no build to save answers under");
             assert!(!image.find(b"typing.rs").is_empty());
-            assert!(image.snapshot().is_some(), "{variable} did not keep its answer");
+            let saved = image
+                .snapshot()
+                .unwrap_or_else(|| panic!("{variable} did not keep its answer"));
+            assert!(
+                saved.windows(b"typing.rs".len()).any(|bytes| bytes == b"typing.rs"),
+                "{variable} saved its answers without the one for typing.rs"
+            );
         }
     }
 
@@ -2577,7 +2605,7 @@ mod tests {
     #[test]
     fn slot_branches_match_a_full_pass_over_the_code() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
             let &(sibling, _) = image
@@ -2954,7 +2982,7 @@ mod tests {
     fn times_loading_and_the_reference_index() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
             let started = std::time::Instant::now();
-            let Some((_memory, image)) = load(variable) else {
+            let Some((_memory, image)) = super::testing::own_copy(variable) else {
                 continue;
             };
             println!("{variable}: load {:?}", started.elapsed());

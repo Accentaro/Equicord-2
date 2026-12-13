@@ -525,19 +525,19 @@ mod tests {
     fn locates_the_sites() {
         use crate::utils::pins::{Address, Count, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "volume_booster");
+            let mut pins = Pins::open(image, "volume_booster");
             if image.arm64 {
                 pins.pin(
                     "amp_to_perceptual",
-                    locate_volume_booster(&image).ok().map(|t| at(t.amp_to_perceptual_f32)),
+                    locate_volume_booster(image).ok().map(|t| at(t.amp_to_perceptual_f32)),
                 );
                 continue;
             }
-            let volume = locate_volume_booster(&image).ok();
+            let volume = locate_volume_booster(image).ok();
             pins.pin(
                 "amp_to_perceptual",
                 volume.as_ref().map(|t| at(t.amp_to_perceptual_f32)),

@@ -239,11 +239,11 @@ mod tests {
     #[test]
     fn locates_global_banner_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let found = super::entry(&image).ok();
-            Pins::open(&image, "banner").pin("frame_notices", found.map(|at| Address(at - image.base)));
+            let found = super::entry(image).ok();
+            Pins::open(image, "banner").pin("frame_notices", found.map(|at| Address(at - image.base)));
         }
     }
 }

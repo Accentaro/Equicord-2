@@ -562,11 +562,11 @@ mod tests {
     #[test]
     fn locates_the_toast_path() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let found = super::locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            Pins::open(&image, "notifications").addresses("toast_path", found);
+            let found = super::locate(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            Pins::open(image, "notifications").addresses("toast_path", found);
         }
     }
 }

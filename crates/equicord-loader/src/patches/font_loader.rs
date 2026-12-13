@@ -519,18 +519,18 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "font_loader");
+            let mut pins = Pins::open(image, "font_loader");
             let resolve_font =
-                locate_font_loader(&image).and_then(|target| super::super::locate::x86_entry(&image, target, 2));
+                locate_font_loader(image).and_then(|target| super::super::locate::x86_entry(image, target, 2));
             pins.pin("resolve_font", resolve_font.ok().map(at));
-            let fonts = locate_font_registration(&image).ok();
+            let fonts = locate_font_registration(image).ok();
             pins.pin("add_fonts", fonts.map(|t| at(t.add_fonts)));
             pins.pin("alloc", fonts.map(|t| at(t.alloc)));
         }
@@ -538,11 +538,11 @@ mod tests {
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let font_loader = locate_font_loader(&image).expect("FontLoader");
+        let font_loader = locate_font_loader(image).expect("FontLoader");
         assert!(font_loader > image.base);
-        crate::utils::pins::Pins::open(&image, "font_loader").address("resolve_font", font_loader);
+        crate::utils::pins::Pins::open(image, "font_loader").address("resolve_font", font_loader);
     }
 }

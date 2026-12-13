@@ -222,28 +222,28 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "cleaner_channel_groups");
+            let mut pins = Pins::open(image, "cleaner_channel_groups");
             pins.pin(
                 "unread_guard",
-                locate_cleaner_channel_groups(&image).ok().map(|t| at(t.site)),
+                locate_cleaner_channel_groups(image).ok().map(|t| at(t.site)),
             );
         }
     }
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let cleaner = locate_cleaner_channel_groups(&image).expect("CleanerChannelGroups");
+        let cleaner = locate_cleaner_channel_groups(image).expect("CleanerChannelGroups");
         assert!(cleaner.site > image.base && cleaner.orig_word != cleaner.enabled_word);
-        crate::utils::pins::Pins::open(&image, "cleaner_channel_groups").address("unread_guard", cleaner.site);
+        crate::utils::pins::Pins::open(image, "cleaner_channel_groups").address("unread_guard", cleaner.site);
     }
 }

@@ -312,15 +312,15 @@ mod tests {
 
     #[test]
     fn locates_the_desktop_notification() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_PE") else {
+        let Some(image) = load("EQUICORD_TEST_PE") else {
             return;
         };
         if image.arm64 {
             return;
         }
-        let mut pins = Pins::open(&image, "desktop_notifications");
-        pins.address("show", super::locate_show(&image).unwrap());
-        pins.address("click", super::locate_click(&image).unwrap());
-        pins.address("session", super::locate_session(&image).unwrap());
+        let mut pins = Pins::open(image, "desktop_notifications");
+        pins.address("show", super::locate_show(image).unwrap());
+        pins.address("click", super::locate_click(image).unwrap());
+        pins.address("session", super::locate_session(image).unwrap());
     }
 }

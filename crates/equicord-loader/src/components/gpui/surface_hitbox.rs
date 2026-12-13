@@ -45,13 +45,13 @@ hitbox_predicate!(a1, a2, a3, a4, a5, a6, a7);
 #[test]
 fn surface_pointer_events_locates_the_native_hitbox_predicate_on_canary() {
     for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+        let Some(image) = crate::utils::image::testing::load(variable) else {
             continue;
         };
-        let basics = super::locate::basics(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
-        let (_, _, _, _, _, _, predicate) = super::prepare_hover(&image, basics.text_block, basics.div_new)
+        let basics = super::locate::basics(image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+        let (_, _, _, _, _, _, predicate) = super::prepare_hover(image, basics.text_block, basics.div_new)
             .unwrap_or_else(|error| panic!("{variable}: {error}"));
-        crate::utils::arguments::forwards_leaf(&image, predicate, 4).unwrap_or_else(|error| {
+        crate::utils::arguments::forwards_leaf(image, predicate, 4).unwrap_or_else(|error| {
             panic!(
                 "{variable}: hitbox predicate at RVA {:x} ABI {error:?}",
                 predicate - image.base

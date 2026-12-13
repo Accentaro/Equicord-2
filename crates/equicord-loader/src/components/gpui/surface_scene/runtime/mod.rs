@@ -610,19 +610,19 @@ fn window_scale(image: &Image) -> Option<usize> {
 #[test]
 fn surface_transform_locates_device_scale_and_keeps_cached_sprite_input() {
     for fixture in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let replay = Replay::locate(&image).unwrap();
-        let sprites = sprite::SpritePaint::locate(&image, replay.entry).unwrap();
+        let replay = Replay::locate(image).unwrap();
+        let sprites = sprite::SpritePaint::locate(image, replay.entry).unwrap();
         assert!(
-            Retention::locate(&image, &replay, &sprites).is_some(),
+            Retention::locate(image, &replay, &sprites).is_some(),
             "{fixture}: native culling and cache reservation unavailable",
         );
-        crate::utils::arguments::forwards(&image, sprites.insertion, 2)
+        crate::utils::arguments::forwards(image, sprites.insertion, 2)
             .unwrap_or_else(|error| panic!("{fixture}: {}", error.describe("GPUI sprite insert")));
         assert_eq!(
-            window_scale(&image),
+            window_scale(image),
             Some(if fixture == "EQUICORD_TEST_ELF" { 0x4150 } else { 0x4130 }),
             "{fixture}"
         );

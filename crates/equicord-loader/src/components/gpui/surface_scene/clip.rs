@@ -643,12 +643,12 @@ fn surface_fixed_clip_restores_the_parent_after_the_native_stack_moves() {
 #[test]
 fn surface_transform_locates_native_content_masks_and_viewport() {
     for fixture in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let replay = super::Replay::locate(&image).expect("native Scene::replay");
-        let sprites = super::sprite::SpritePaint::locate(&image, replay.entry).expect("native primitive insertion");
-        let masks = MaskStack::locate(&image, sprites.insertion).unwrap_or_else(|| panic!("{fixture}: content mask"));
+        let replay = super::Replay::locate(image).expect("native Scene::replay");
+        let sprites = super::sprite::SpritePaint::locate(image, replay.entry).expect("native primitive insertion");
+        let masks = MaskStack::locate(image, sprites.insertion).unwrap_or_else(|| panic!("{fixture}: content mask"));
         assert_eq!(masks.pointer, 0x2cd0, "{fixture}");
         assert_eq!(
             masks.viewport,

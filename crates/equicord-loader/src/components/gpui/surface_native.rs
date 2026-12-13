@@ -654,10 +654,10 @@ fn macos_surface_inline_styles_follow_the_canary_native_layout() {
 fn assert_provider_styles(variable: &str, surface: &str, owner: &str) {
     use crate::plugin_api::surface_classes::{data, native_id, publish, release};
 
-    let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+    let Some(image) = crate::utils::image::testing::load(variable) else {
         return;
     };
-    let sites = locate(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+    let sites = locate(image).unwrap_or_else(|error| panic!("{variable}: {error}"));
     assert_ne!(sites.resolver, 0);
     sites
         .pointer_hits
@@ -675,7 +675,7 @@ fn assert_provider_styles(variable: &str, surface: &str, owner: &str) {
         .as_ref()
         .unwrap_or_else(|error| panic!("{variable}: {error}"));
     assert_ne!(div_prepaint.prepaint, ancestry.prepaint);
-    let focus = super::surface_native_focus::resolve(&image, div_prepaint.draw)
+    let focus = super::surface_native_focus::resolve(image, div_prepaint.draw)
         .unwrap_or_else(|error| panic!("{variable}: {error}"));
     assert_ne!(focus.draw, div_prepaint.draw);
     assert_ne!(focus.registration, focus.draw);
@@ -686,7 +686,7 @@ fn assert_provider_styles(variable: &str, surface: &str, owner: &str) {
         .unwrap_or_else(|error| panic!("{variable}: {error}"));
     assert_eq!(validated.registration, focus.registration);
     assert_ne!(div_prepaint.draw, div_prepaint.prepaint);
-    super::surface_native_hits::Layout::resolve(&image).unwrap_or_else(|error| panic!("{variable}: {error}"));
+    super::surface_native_hits::Layout::resolve(image).unwrap_or_else(|error| panic!("{variable}: {error}"));
     let stack = sites
         .offset_stack
         .as_ref()
@@ -748,7 +748,7 @@ fn assert_provider_styles(variable: &str, surface: &str, owner: &str) {
     unsafe {
         apply_style(
             &sites,
-            Some(&image),
+            Some(image),
             style.as_mut_ptr(),
             interactivity.as_ptr(),
             0,

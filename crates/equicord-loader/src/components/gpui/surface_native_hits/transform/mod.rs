@@ -657,19 +657,19 @@ fn surface_transform_replays_cached_descendants_under_the_current_ancestor() {
 #[test]
 fn surface_transform_projects_bounds_and_clip_in_the_native_hit_test_copy() {
     for fixture in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_fixture, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let sites = Sites::resolve(&image, 0xdf8, None).unwrap_or_else(|error| panic!("{fixture}: {error}"));
+        let sites = Sites::resolve(image, 0xdf8, None).unwrap_or_else(|error| panic!("{fixture}: {error}"));
         assert!(
             sites.accesses.is_some(),
             "{fixture}: native element-state access log unavailable"
         );
-        crate::utils::arguments::forwards(&image, sites.records.reuse_prepaint, 5)
+        crate::utils::arguments::forwards(image, sites.records.reuse_prepaint, 5)
             .unwrap_or_else(|error| panic!("{fixture}: {}", error.describe("GPUI Window::reuse_prepaint")));
-        let insertion = insert::locate(&image, sites.hitboxes + sites.next, 0x2cd0)
+        let insertion = insert::locate(image, sites.hitboxes + sites.next, 0x2cd0)
             .unwrap_or_else(|| panic!("{fixture}: native hitbox insertion unavailable"));
-        crate::utils::pins::Pins::open(&image, "surface.hitbox").address("insertion", insertion);
+        crate::utils::pins::Pins::open(image, "surface.hitbox").address("insertion", insertion);
         let mut frame = vec![0u128; sites.frame_size.div_ceil(16)];
         let mut hitboxes = [0u128; 6];
         let records = hitboxes.as_mut_ptr().cast::<u8>();

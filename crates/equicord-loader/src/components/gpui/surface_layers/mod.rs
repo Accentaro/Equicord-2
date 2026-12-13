@@ -355,11 +355,11 @@ impl Layer {
 #[test]
 fn surface_layers_locate_the_native_child_storage_and_boxer() {
     for fixture in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let basics = locate::basics(&image).unwrap();
-        let layer = prepare(&image, &basics).unwrap_or_else(|error| panic!("{fixture}: {error}"));
+        let basics = locate::basics(image).unwrap();
+        let layer = prepare(image, &basics).unwrap_or_else(|error| panic!("{fixture}: {error}"));
         assert_eq!(layer.children, basics.children);
     }
 }

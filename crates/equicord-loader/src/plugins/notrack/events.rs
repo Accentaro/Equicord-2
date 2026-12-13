@@ -397,12 +397,12 @@ mod tests {
     #[test]
     fn locates_the_event_gate() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let ([gate, track], _) = super::locate(&image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
+            let ([gate, track], _) = super::locate(image).unwrap_or_else(|refusal| panic!("{variable}: {refusal}"));
             assert_ne!(gate, track, "{variable}");
-            let mut pins = Pins::open(&image, "notrack");
+            let mut pins = Pins::open(image, "notrack");
             pins.address("gate", gate);
             pins.address("tracker", track);
         }

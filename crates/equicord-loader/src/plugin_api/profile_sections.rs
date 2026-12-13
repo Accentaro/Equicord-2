@@ -596,11 +596,11 @@ mod tests {
 
     #[test]
     fn locates_profile_sections_hooks() {
-        let Some((_mem, image)) = load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let bodies = locate_profile_bodies(&image).expect("profile_sections hooks");
-        let mut pins = Pins::open(&image, "profile_sections");
+        let bodies = locate_profile_bodies(image).expect("profile_sections hooks");
+        let mut pins = Pins::open(image, "profile_sections");
         pins.address("popout_any", bodies.popout_any);
         pins.address("about_div", bodies.about_div);
         pins.pin("card_user_offset", Offset(bodies.card_user));
@@ -609,16 +609,16 @@ mod tests {
     #[test]
     fn locates_the_x86_profile_bodies_and_the_card_user() {
         for (variable, about_arguments) in [("EQUICORD_TEST_PE", 5), ("EQUICORD_TEST_ELF", 8)] {
-            let Some((_mem, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let bodies = locate_profile_bodies(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "profile_sections");
+            let bodies = locate_profile_bodies(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "profile_sections");
             pins.address("popout_any", bodies.popout_any);
             pins.address("about_div", bodies.about_div);
             pins.pin("card_user_offset", Offset(bodies.card_user));
-            assert_eq!(crate::utils::arguments::forwards(&image, bodies.popout_any, 5), Ok(()));
-            let about = crate::utils::arguments::forwards(&image, bodies.about_div, about_arguments);
+            assert_eq!(crate::utils::arguments::forwards(image, bodies.popout_any, 5), Ok(()));
+            let about = crate::utils::arguments::forwards(image, bodies.about_div, about_arguments);
             assert!(
                 matches!(about, Ok(()) | Err(crate::utils::arguments::Refusal::Fewer { .. })),
                 "{variable}: {about:?}"

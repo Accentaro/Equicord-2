@@ -4254,43 +4254,43 @@ mod tests {
     #[test]
     fn locates_the_x86_menu_builders() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let builders = locate_builders_x86(&image);
-            let mut pins = Pins::open(&image, "context_menu");
+            let builders = locate_builders_x86(image);
+            let mut pins = Pins::open(image, "context_menu");
             for (label, found) in &builders {
                 let target = found.clone().unwrap_or_else(|err| panic!("{variable} {label}: {err}"));
                 pins.address(&format!("builders.{label}"), target);
             }
             let message = builders[0].1.clone().unwrap();
             let (grow_one, menu_item_new, entry_size) =
-                locate_rows_x86(&image, message).unwrap_or_else(|err| panic!("{variable}: {err}"));
+                locate_rows_x86(image, message).unwrap_or_else(|err| panic!("{variable}: {err}"));
             pins.address("rows.grow_one", grow_one);
             pins.address("rows.menu_item_new", menu_item_new);
             pins.pin("rows.entry_size", Size(entry_size));
-            let extend = locate_extend_x86(&image, message, entry_size)
+            let extend = locate_extend_x86(image, message, entry_size)
                 .ok()
                 .map(|(extend, returns)| {
                     assert!(!returns.is_empty(), "{variable}: no extend call after the message menu");
                     extend
                 });
-            let from_entries = locate_from_entries_x86(&image, builders[3].1.clone().unwrap(), entry_size)
+            let from_entries = locate_from_entries_x86(image, builders[3].1.clone().unwrap(), entry_size)
                 .unwrap_or_else(|err| panic!("{variable}: {err}"));
             pins.pin("rows.extend", extend.map(|at| Address(at - image.base)));
             pins.address("rows.from_entries", from_entries);
             for (label, target) in [("extend", extend), ("from_entries", Some(from_entries))] {
                 if let Some(target) = target {
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, target, 2),
+                        crate::utils::arguments::forwards(image, target, 2),
                         Ok(()),
                         "{variable} {label}"
                     );
                 }
             }
             let guild = builders[4].1.clone().unwrap();
-            let leyline = locate_leyline_x86(&image, guild, entry_size).ok();
-            let guild_click = leyline.and(locate_guild_click_x86(&image).ok());
+            let leyline = locate_leyline_x86(image, guild, entry_size).ok();
+            let guild_click = leyline.and(locate_guild_click_x86(image).ok());
             let submenu_rows = leyline.and_then(|found| found.submenu_rows);
             for (label, target, arguments) in [
                 ("guild", leyline.map(|_| guild), 5),
@@ -4299,7 +4299,7 @@ mod tests {
             ] {
                 if let Some(target) = target {
                     assert_eq!(
-                        crate::utils::arguments::forwards(&image, target, arguments),
+                        crate::utils::arguments::forwards(image, target, arguments),
                         Ok(()),
                         "{variable} {label}"
                     );
@@ -4322,10 +4322,10 @@ mod tests {
                 leyline.and_then(|found| found.submenu_flag).map(Offset),
             );
             pins.pin("leyline.submenu_rows", submenu_rows.map(|at| Address(at - image.base)));
-            let header = locate_header_x86(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let header = locate_header_x86(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
             for (label, target, arguments) in [("header rows", header.rows, 2), ("header click", header.click, 3)] {
                 assert_eq!(
-                    crate::utils::arguments::forwards(&image, target, arguments),
+                    crate::utils::arguments::forwards(image, target, arguments),
                     Ok(()),
                     "{variable} {label}"
                 );
@@ -4342,16 +4342,16 @@ mod tests {
     #[test]
     fn locates_the_text_area_menu() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
-            let message = locate_builders_x86(&image)[0].1.clone().unwrap();
-            let (grow_one, _, _) = locate_rows_x86(&image, message).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let (site, menu) = locate_textarea_x86(&image, grow_one).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "text_area_menu");
+            let message = locate_builders_x86(image)[0].1.clone().unwrap();
+            let (grow_one, _, _) = locate_rows_x86(image, message).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let (site, menu) = locate_textarea_x86(image, grow_one).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "text_area_menu");
             pins.address("site", site);
             pins.address("menu", menu);
         }
@@ -4359,10 +4359,10 @@ mod tests {
 
     #[test]
     fn locates_message_context_menu_hooks() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let found = locate(&image).expect("context_menu locator should resolve on macOS Mach-O");
+        let found = locate(image).expect("context_menu locator should resolve on macOS Mach-O");
         assert!(found.menu_from_entries > image.base, "{found:?}");
         assert!(
             found.chat_message_menu.is_some(),
@@ -4375,13 +4375,13 @@ mod tests {
         assert_ne!(found.menu_from_entries, found.grow_one);
         assert_ne!(found.menu_from_entries, found.menu_item_new);
 
-        let cap = locate_entity_capture_arm64(&image);
+        let cap = locate_entity_capture_arm64(image);
         assert!(cap.guild_menu.is_some(), "guild context menu capture");
         assert!(cap.channel_menu.is_some(), "channel context menu capture");
         assert!(cap.gdm_menu.is_some(), "gdm context menu capture");
         assert!(cap.user_menu.is_some(), "user context menu capture");
 
-        let mut pins = Pins::open(&image, "context_menu");
+        let mut pins = Pins::open(image, "context_menu");
         pins.address("rows.from_entries", found.menu_from_entries);
         pins.pin("rows.extend", found.menu_extend.map(|at| Address(at - image.base)));
         pins.address("rows.join_menu_groups", found.join_menu_groups);
@@ -4397,7 +4397,7 @@ mod tests {
         ] {
             pins.pin(&format!("builders.{label}"), target.map(|at| Address(at - image.base)));
         }
-        let header = locate_header_arm64(&image).unwrap_or_else(|err| panic!("{err}"));
+        let header = locate_header_arm64(image).unwrap_or_else(|err| panic!("{err}"));
         pins.address("header.rows", header.rows);
         pins.address("header.click", header.click);
         pins.address("header.reserve", header.reserve);

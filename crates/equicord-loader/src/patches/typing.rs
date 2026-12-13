@@ -141,33 +141,33 @@ mod tests {
     #[test]
     fn locates_the_entry() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let (start, _) = super::locate(&image).unwrap_or_else(|refusal| panic!("{variable}: {refusal:?}"));
-            Pins::open(&image, "typing").address("entry", start);
+            let (start, _) = super::locate(image).unwrap_or_else(|refusal| panic!("{variable}: {refusal:?}"));
+            Pins::open(image, "typing").address("entry", start);
         }
     }
 
     #[test]
     fn the_entry_reads_six_arguments() {
         for (variable, expected) in [("EQUICORD_TEST_PE", 6), ("EQUICORD_TEST_MACHO", 8)] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let (start, end) = super::locate(&image).unwrap();
-            let abi = arguments::abi(&image).unwrap();
+            let (start, end) = super::locate(image).unwrap();
+            let abi = arguments::abi(image).unwrap();
             assert_eq!(
                 arguments::read(
                     image.read(start, end - start).unwrap(),
                     start,
                     abi,
-                    arguments::stack_probe(&image, abi)
+                    arguments::stack_probe(image, abi)
                 ),
                 Ok(expected),
                 "{variable}"
             );
-            assert_eq!(super::entry(&image), Ok(start), "{variable}");
+            assert_eq!(super::entry(image), Ok(start), "{variable}");
         }
     }
 }

@@ -367,12 +367,12 @@ mod tests {
     #[test]
     fn locates_message_popover_hook() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let mut pins = Pins::open(&image, "message_popover");
-            pins.pin("renderer", super::entry(&image).ok().map(|at| Address(at - image.base)));
-            let hover_bar = super::locate_hover_bar_render(&image).ok();
+            let mut pins = Pins::open(image, "message_popover");
+            pins.pin("renderer", super::entry(image).ok().map(|at| Address(at - image.base)));
+            let hover_bar = super::locate_hover_bar_render(image).ok();
             pins.pin("hover_bar", hover_bar.map(|at| Address(at - image.base)));
         }
     }

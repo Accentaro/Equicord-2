@@ -765,16 +765,16 @@ mod tests {
     #[test]
     fn locates_builtin_slash_command_collector() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let found = locate(&image).expect("commands locator should resolve");
+            let found = locate(image).expect("commands locator should resolve");
             let count = (found.table_end - found.table_start) / BUILT_IN_STRIDE;
             assert!(count >= 10, "expected >= 10 built-in commands, got {count}");
             if !image.arm64 {
-                arguments::forwards(&image, found.collect_fn, 2).expect("collector forwards its arguments");
+                arguments::forwards(image, found.collect_fn, 2).expect("collector forwards its arguments");
             }
-            let mut pins = Pins::open(&image, "commands.collector");
+            let mut pins = Pins::open(image, "commands.collector");
             pins.pin("table", Address(found.table_start - image.base));
             pins.pin("function", Address(found.collect_fn - image.base));
         }
@@ -783,15 +783,15 @@ mod tests {
     #[test]
     fn locates_builtin_slash_command_executor() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
             let (rewrite_fn, try_alloc) =
-                locate_executor(&image).expect("rewrite_built_in_command executor should resolve");
+                locate_executor(image).expect("rewrite_built_in_command executor should resolve");
             if !image.arm64 {
-                arguments::forwards(&image, rewrite_fn, 3).expect("rewriter forwards its arguments");
+                arguments::forwards(image, rewrite_fn, 3).expect("rewriter forwards its arguments");
             }
-            let mut pins = Pins::open(&image, "commands.executor");
+            let mut pins = Pins::open(image, "commands.executor");
             pins.pin("function", Address(rewrite_fn - image.base));
             pins.pin("try_alloc", Address(try_alloc - image.base));
         }

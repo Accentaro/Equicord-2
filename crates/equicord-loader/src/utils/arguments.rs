@@ -2226,13 +2226,13 @@ mod tests {
 
     #[test]
     fn the_windows_image_has_one_stack_probe_and_calls_it() {
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
             return;
         };
         let found = image.find_code(&super::CHKSTK).unwrap();
         assert_eq!(found.len(), 1);
-        assert!(super::stack_probe(&image, Abi::Win64)(found[0]));
-        assert!(!super::stack_probe(&image, Abi::SysV)(found[0]));
+        assert!(super::stack_probe(image, Abi::Win64)(found[0]));
+        assert!(!super::stack_probe(image, Abi::SysV)(found[0]));
         assert!(!image.call_refs(found[0]).is_empty());
     }
 
@@ -3162,17 +3162,17 @@ mod tests {
 
     #[test]
     fn the_macos_image_has_darwin_chkstk_and_checks_typing() {
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
         let got = image
             .macho_got_symbol(b"___chkstk_darwin")
             .expect("___chkstk_darwin in __got");
-        assert!(super::stack_probe(&image, Abi::Arm64)(got));
+        assert!(super::stack_probe(image, Abi::Arm64)(got));
         let loc = image.locations_at_column(b"ops/typing.rs", 14);
         assert!(!loc.is_empty());
         let site = image.lea_refs(loc[0])[0];
         let entry = image.function_start(site).unwrap();
-        assert_eq!(super::forwards(&image, entry, 6), Ok(()));
+        assert_eq!(super::forwards(image, entry, 6), Ok(()));
     }
 }

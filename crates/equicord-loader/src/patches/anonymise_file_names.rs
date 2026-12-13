@@ -239,11 +239,11 @@ mod tests {
     fn locates_the_upload_buttons() {
         use crate::utils::pins::Pins;
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
-            let (found, _) = super::locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            Pins::open(&image, "anonymise_file_names").address("add_button", found);
+            let (found, _) = super::locate(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            Pins::open(image, "anonymise_file_names").address("add_button", found);
         }
     }
 }

@@ -99,12 +99,12 @@ mod tests {
     fn locates_the_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "block_krisp");
-            pins.pin("krisp_global_init", locate_block_krisp(&image).ok().map(at));
+            let mut pins = Pins::open(image, "block_krisp");
+            pins.pin("krisp_global_init", locate_block_krisp(image).ok().map(at));
         }
     }
 }

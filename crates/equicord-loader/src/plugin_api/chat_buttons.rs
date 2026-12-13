@@ -744,11 +744,11 @@ mod tests {
     #[test]
     fn locates_the_composer_action_row() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let row = super::action_row(&image).expect("composer action row");
-            let mut pins = Pins::open(&image, "chat_bar");
+            let row = super::action_row(image).expect("composer action row");
+            let mut pins = Pins::open(image, "chat_bar");
             pins.address("entry", row.render);
             pins.address("caller", row.caller);
             pins.address("action_row", row.site);

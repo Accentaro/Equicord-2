@@ -146,21 +146,21 @@ mod tests {
     fn locates_status_morph_geometry() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "color_sighted");
-            pins.pin("status_morph_geometry", locate_color_sighted(&image).ok().map(at));
+            let mut pins = Pins::open(image, "color_sighted");
+            pins.pin("status_morph_geometry", locate_color_sighted(image).ok().map(at));
         }
     }
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let color_sighted = locate_color_sighted(&image).expect("ColorSighted");
+        let color_sighted = locate_color_sighted(image).expect("ColorSighted");
         assert!(color_sighted > image.base);
     }
 }

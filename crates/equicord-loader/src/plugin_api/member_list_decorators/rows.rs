@@ -417,15 +417,15 @@ mod tests {
     #[test]
     fn locates_the_name_builders() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
             let at = |address: usize| Address(address - image.base);
-            let member = super::locate_member(&image).expect(variable);
-            let mut pins = Pins::open(&image, "member_list_decorators");
+            let member = super::locate_member(image).expect(variable);
+            let mut pins = Pins::open(image, "member_list_decorators");
             pins.pin("name", at(member.name));
             pins.pin("tooltip", at(member.tooltip));
-            pins.pin("dm_name", at(super::locate_dm(&image).expect(variable)));
+            pins.pin("dm_name", at(super::locate_dm(image).expect(variable)));
         }
     }
 }

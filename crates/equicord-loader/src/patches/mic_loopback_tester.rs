@@ -154,27 +154,27 @@ mod tests {
     fn locates_the_x86_sites() {
         use crate::utils::pins::{Address, Pins};
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+            let Some(image) = crate::utils::image::testing::load(variable) else {
                 continue;
             };
             if image.arm64 {
                 continue;
             }
             let at = |address: usize| Address(address - image.base);
-            let mut pins = Pins::open(&image, "mic_loopback_tester");
-            let found = locate_mic_loopback_tester(&image)
-                .and_then(|target| super::super::locate::x86_entry(&image, target, 2));
+            let mut pins = Pins::open(image, "mic_loopback_tester");
+            let found =
+                locate_mic_loopback_tester(image).and_then(|target| super::super::locate::x86_entry(image, target, 2));
             pins.pin("set_mic_test", found.ok().map(at));
         }
     }
 
     #[test]
     fn locates_the_arm64_hooks() {
-        let Some((_mem, image)) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let mic_test = locate_mic_loopback_tester(&image).expect("MicLoopbackTester");
+        let mic_test = locate_mic_loopback_tester(image).expect("MicLoopbackTester");
         assert!(mic_test > image.base);
-        crate::utils::pins::Pins::open(&image, "mic_loopback_tester").address("set_mic_test", mic_test);
+        crate::utils::pins::Pins::open(image, "mic_loopback_tester").address("set_mic_test", mic_test);
     }
 }

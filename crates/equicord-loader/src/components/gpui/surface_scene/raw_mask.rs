@@ -331,24 +331,24 @@ fn arm_rem_size(image: &Image, entry: usize, viewport: usize) -> bool {
 #[test]
 fn surface_transform_locates_the_native_overflow_mask() {
     for fixture in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(fixture) else {
+        let Some(image) = crate::utils::image::testing::load(fixture) else {
             continue;
         };
-        let basics = locate::basics(&image).expect("GPUI basics");
-        let resolver = crate::components::gpui::surface_resolver::locate(&image, &basics).expect("GPUI style resolver");
-        let layout = locate::Layout::resolve(&image).expect("GPUI style layout");
-        let style = ComputedFields::locate(&image, resolver.refine, &layout).expect("GPUI computed style");
-        let replay = super::Replay::locate(&image).unwrap();
-        let sprites = super::sprite::SpritePaint::locate(&image, replay.entry).unwrap();
-        let masks = super::clip::MaskStack::locate(&image, sprites.insertion).unwrap();
-        let routine = OverflowMask::locate(&image, &style, masks.viewport())
+        let basics = locate::basics(image).expect("GPUI basics");
+        let resolver = crate::components::gpui::surface_resolver::locate(image, &basics).expect("GPUI style resolver");
+        let layout = locate::Layout::resolve(image).expect("GPUI style layout");
+        let style = ComputedFields::locate(image, resolver.refine, &layout).expect("GPUI computed style");
+        let replay = super::Replay::locate(image).unwrap();
+        let sprites = super::sprite::SpritePaint::locate(image, replay.entry).unwrap();
+        let masks = super::clip::MaskStack::locate(image, sprites.insertion).unwrap();
+        let routine = OverflowMask::locate(image, &style, masks.viewport())
             .unwrap_or_else(|| panic!("{fixture}: could not resolve Style::overflow_mask"));
-        let mut pins = crate::utils::pins::Pins::open(&image, "surface.overflow_mask");
+        let mut pins = crate::utils::pins::Pins::open(image, "surface.overflow_mask");
         pins.address("entry", routine.entry);
         pins.address("remainder", routine.rem);
         #[cfg(all(windows, target_arch = "x86_64"))]
         if fixture == "EQUICORD_TEST_PE" {
-            exercise_native_mask(&image, routine, &style, masks.viewport());
+            exercise_native_mask(image, routine, &style, masks.viewport());
         }
     }
 }

@@ -622,7 +622,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn locates_the_devtools_sites() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_PE") else {
+        let Some(image) = load("EQUICORD_TEST_PE") else {
             return;
         };
         let super::DevToolsSites {
@@ -631,14 +631,14 @@ mod tests {
             popout,
             resolver,
             readiness,
-        } = super::locate(&image).unwrap();
-        let mut pins = Pins::open(&image, "devtools");
+        } = super::locate(image).unwrap();
+        let mut pins = Pins::open(image, "devtools");
         #[cfg(all(windows, target_arch = "x86_64"))]
         {
-            pins.address("header_button", super::locate_header_menu(&image).unwrap().0);
+            pins.address("header_button", super::locate_header_menu(image).unwrap().0);
             pins.address(
                 "header_selection",
-                super::locate_menu_selection(&image, readiness).unwrap().0,
+                super::locate_menu_selection(image, readiness).unwrap().0,
             );
         }
         pins.address("render_branch", render_je);
@@ -650,7 +650,7 @@ mod tests {
     #[cfg(target_arch = "aarch64")]
     #[test]
     fn locates_the_devtools_sites_macho() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = load("EQUICORD_TEST_MACHO") else {
             return;
         };
         let (readiness, getter, resolver) = super::locate_arm64(&image).unwrap();

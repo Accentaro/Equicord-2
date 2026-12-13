@@ -267,25 +267,25 @@ mod tests {
     #[cfg(all(windows, target_arch = "x86_64"))]
     #[test]
     fn locates_native_title_bar_input_context() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_PE") else {
+        let Some(image) = load("EQUICORD_TEST_PE") else {
             return;
         };
-        super::title_scope(&image).unwrap();
+        super::title_scope(image).unwrap();
     }
 
     #[test]
     fn locates_the_title_bar_help_builder() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let found = super::locate(&image).ok();
+            let found = super::locate(image).ok();
             if let Some(at) = found
                 && !image.arm64
             {
-                assert_eq!(crate::utils::arguments::forwards(&image, at, super::ARGUMENTS), Ok(()));
+                assert_eq!(crate::utils::arguments::forwards(image, at, super::ARGUMENTS), Ok(()));
             }
-            Pins::open(&image, "title_bar").pin("builder", found.map(|at| Address(at - image.base)));
+            Pins::open(image, "title_bar").pin("builder", found.map(|at| Address(at - image.base)));
         }
     }
 }

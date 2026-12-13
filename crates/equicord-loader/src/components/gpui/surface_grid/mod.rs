@@ -360,11 +360,11 @@ fn sole(mut entries: BTreeSet<usize>) -> Option<usize> {
 #[test]
 fn surface_grid_locates_native_conversion_and_allocation() {
     for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_ELF", "EQUICORD_TEST_MACHO"] {
-        let Some((_memory, image)) = crate::utils::image::testing::load(variable) else {
+        let Some(image) = crate::utils::image::testing::load(variable) else {
             continue;
         };
         let conversion =
-            GridConversion::locate(&image).unwrap_or_else(|| panic!("{variable}: native grid conversion unavailable"));
+            GridConversion::locate(image).unwrap_or_else(|| panic!("{variable}: native grid conversion unavailable"));
         assert_eq!(image.function_start(conversion.style), Some(conversion.style));
         assert_eq!(image.function_start(conversion.allocate), Some(conversion.allocate));
         assert_eq!(image.function_start(conversion.deallocate), Some(conversion.deallocate));

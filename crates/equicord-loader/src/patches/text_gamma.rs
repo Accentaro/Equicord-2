@@ -42,13 +42,13 @@ mod tests {
     #[test]
     fn locates_the_display_key() {
         use crate::utils::pins::{Address, Pins};
-        let Some((_memory, image)) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
+        let Some(image) = crate::utils::image::testing::load("EQUICORD_TEST_PE") else {
             return;
         };
-        let mut pins = Pins::open(&image, "text_gamma");
+        let mut pins = Pins::open(image, "text_gamma");
         pins.pin(
             "display_key",
-            locate_display_key(&image).ok().map(|key| Address(key - image.base)),
+            locate_display_key(image).ok().map(|key| Address(key - image.base)),
         );
     }
 }

@@ -1116,17 +1116,17 @@ fn install(image: &Image) -> String {
 mod tests {
     use iced_x86::{Code, Register};
 
-    use crate::utils::image::testing::load;
+    use crate::utils::image::testing::{load, own_copy};
     use crate::utils::pins::{Index, Offset, Pins};
 
     #[test]
     fn locates_the_send_hooks() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
-            let (poll, create, channel) = super::locate(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
-            let mut pins = Pins::open(&image, "messages.send");
+            let (poll, create, channel) = super::locate(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+            let mut pins = Pins::open(image, "messages.send");
             pins.address("poll", poll);
             pins.address("create_message", create);
             pins.pin("channel_offset", Offset(channel));
@@ -1136,13 +1136,13 @@ mod tests {
     #[test]
     fn locates_the_cancel_hooks() {
         for variable in ["EQUICORD_TEST_PE", "EQUICORD_TEST_MACHO"] {
-            let Some((_memory, image)) = load(variable) else {
+            let Some(image) = load(variable) else {
                 continue;
             };
             let (post, flag, index, channel, nonce) =
-                super::outbox(&image).unwrap_or_else(|err| panic!("{variable}: {err}"));
+                super::outbox(image).unwrap_or_else(|err| panic!("{variable}: {err}"));
             assert_ne!(channel, nonce, "{variable}");
-            let mut pins = Pins::open(&image, "messages.outbox");
+            let mut pins = Pins::open(image, "messages.outbox");
             pins.address("post", post);
             pins.address("flag_lookup", flag);
             pins.pin("index", Index(usize::from(index)));
@@ -1153,7 +1153,7 @@ mod tests {
 
     #[test]
     fn a_missing_fault_flag_name_is_named_in_the_outbox_error() {
-        let Some((mut memory, image)) = load("EQUICORD_TEST_PE") else {
+        let Some((mut memory, image)) = own_copy("EQUICORD_TEST_PE") else {
             return;
         };
         let names = image.find(b"send_fail_100");
@@ -1172,7 +1172,7 @@ mod tests {
 
     #[test]
     fn a_lookup_call_with_another_index_is_not_the_outbox_poll() {
-        let Some((mut memory, image)) = load("EQUICORD_TEST_PE") else {
+        let Some((mut memory, image)) = own_copy("EQUICORD_TEST_PE") else {
             return;
         };
         let (post, flag, index, _, _) = super::outbox(&image).unwrap();
@@ -1227,15 +1227,15 @@ mod tests {
 
     #[test]
     fn locates_local_delete_hook_macho() {
-        let Some((_memory, image)) = load("EQUICORD_TEST_MACHO") else {
+        let Some(image) = load("EQUICORD_TEST_MACHO") else {
             return;
         };
-        let native = crate::api::rest::resolved(&image).expect("rest resolved");
-        let addr = super::locate_local_delete(&image, native.send_bytes).expect("locate_local_delete");
+        let native = crate::api::rest::resolved(image).expect("rest resolved");
+        let addr = super::locate_local_delete(image, native.send_bytes).expect("locate_local_delete");
         assert!(addr > image.base);
         let (from, to) = image.function_bounds(addr).expect("local_delete bounds");
         assert_eq!(from, addr);
         assert!(to - from >= 0x80 && to - from <= 0x240);
-        Pins::open(&image, "messages.local_delete").address("delete_message_locally", addr);
+        Pins::open(image, "messages.local_delete").address("delete_message_locally", addr);
     }
 }
