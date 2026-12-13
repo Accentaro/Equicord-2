@@ -16,10 +16,16 @@ use std::sync::{Mutex, OnceLock};
 use iced_x86::{Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
 use crate::api::{settings_model, styles};
+use crate::features::{Attach, Feature};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64;
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Follow, Image, Own, X86Jumps, X86Rule};
+
+pub const FEATURE: Feature = Feature {
+    name: "theme_engine",
+    attach: Attach::line(install),
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThemeLayout {
@@ -1174,7 +1180,7 @@ fn on_setting_change(key: &str) {
     }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate_theme_engine(image) {
         Ok(t) => t,
         Err(err) => return format!("theme_engine: {err}"),

@@ -4,9 +4,15 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arguments::forwards;
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Reach};
+
+pub const FEATURE: Feature = Feature {
+    name: "always_expand_profiles",
+    attach: Attach::line(install).silent(),
+};
 
 const POPOUT_GUILD: usize = 0;
 const POPOUT_USER: usize = 0x118 / 8;
@@ -156,7 +162,7 @@ fn hookable(image: &Image, targets: &Targets) -> Result<(), String> {
     forwards(image, targets.popout, 4).map_err(|refusal| refusal.describe("AlwaysExpandProfiles: hook target"))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate(image) {
         Ok(targets) => targets,
         Err(err) => return err,

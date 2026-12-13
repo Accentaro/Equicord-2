@@ -3,9 +3,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::functions_referencing;
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arguments::forwards;
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "always_expand_roles",
+    attach: Attach::line(install).silent(),
+};
 
 static VISIBLE_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static TOGGLE_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -103,7 +109,7 @@ fn hookable(image: &Image, targets: &Targets) -> Result<(), String> {
         .map_err(|refusal| refusal.describe("AlwaysExpandRoles: hook target"))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate(image) {
         Ok(targets) => targets,
         Err(err) => return err,

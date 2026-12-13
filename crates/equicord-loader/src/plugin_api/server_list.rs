@@ -17,9 +17,15 @@ use serde_json::json;
 use crate::components::gpui::locate::{abi, branch_target};
 use crate::components::gpui::{self, Gpui, SharedString};
 use crate::components::plugin_modal::{RED, parse_color};
+use crate::features::{Attach, Feature};
 use crate::utils::arguments;
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "server_list",
+    attach: Attach::line(install),
+};
 
 static ITEM_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static ADD_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -1271,7 +1277,7 @@ extern "C-unwind" fn add_detour(
     out
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
     #[cfg(target_arch = "aarch64")]
     let detours = [

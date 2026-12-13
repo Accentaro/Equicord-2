@@ -3,8 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::{functions_referencing, x86_entry};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "no_rpc",
+    attach: Attach::line(install).silent(),
+};
 
 static NO_RPC_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -31,7 +37,7 @@ extern "C-unwind" fn no_rpc_poll_detour(fut: *mut c_void, cx: *mut c_void) -> u8
     f(fut, cx)
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_no_rpc(image) {
         Ok(target) => match unsafe { Hook::install(target, no_rpc_poll_detour as *const () as usize, &NO_RPC_TRAMP) } {
             Ok(h) => {

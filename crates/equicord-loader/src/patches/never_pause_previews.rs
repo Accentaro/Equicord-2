@@ -5,8 +5,14 @@ use iced_x86::Mnemonic;
 
 use super::locate::{BL_CALLS, functions_referencing, x86_code, x86_entry};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Arm64Jumps, Arm64Rule, Callees, Image, Reach, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "never_pause_previews",
+    attach: Attach::lines(install).silent(),
+};
 
 static APP_VISIBLE_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static VIDEO_VISIBLE_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -165,7 +171,7 @@ extern "C-unwind" fn video_visible_detour(actor: *const c_void, visible: u8) {
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> Vec<String> {
+fn install(image: &Image) -> Vec<String> {
     let mut lines = Vec::new();
 
     match locate_never_pause_previews(image) {
@@ -233,7 +239,7 @@ pub fn install(image: &Image) -> Vec<String> {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> Vec<String> {
+fn install(image: &Image) -> Vec<String> {
     let mut lines = Vec::new();
 
     match locate_never_pause_previews_x86(image) {

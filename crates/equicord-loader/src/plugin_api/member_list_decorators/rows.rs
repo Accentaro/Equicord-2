@@ -14,11 +14,17 @@ use super::{Decoration, Icon, Row, clicked, for_row};
 use crate::api::SharedString;
 use crate::components::gpui::{self, Div, Gpui};
 use crate::components::theme_engine::hsl_to_rgba_u32;
+use crate::features::{Attach, Feature};
 use crate::patches::better_activities::{self, Child};
 use crate::patches::{clickable_roles, force_owner_crown};
 use crate::utils::arguments;
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "member_list_decorators",
+    attach: Attach::line(install).silent(),
+};
 
 const NAME_ARGUMENTS: usize = 6;
 #[cfg(target_arch = "x86_64")]
@@ -364,7 +370,7 @@ fn install_dm(image: &Image) -> Result<usize, String> {
     Ok(target)
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let describe = |what: &str, installed: Result<usize, String>| match installed {
         Ok(at) => format!("{what} at {:#x}", at - image.base),
         Err(err) => format!("{what} off ({err})"),

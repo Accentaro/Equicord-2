@@ -20,12 +20,18 @@ use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui, Places};
 use crate::components::settings::tabs::plugins::MOST_NODE_CONTROLS;
+use crate::features::{Attach, Feature};
 use crate::plugin_api::extensions::ExtensionEntry;
 use crate::utils::arguments::Abi;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::fnv::{FNV1A_64_OFFSET, fnv1a_64};
 use crate::utils::image::{Callees, Image};
 use crate::utils::sys::is_plausible_ptr;
+
+pub const FEATURE: Feature = Feature {
+    name: "message_row",
+    attach: Attach::line(install),
+};
 
 static MESSAGE_ROW_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static ROW_THEME_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -1657,7 +1663,7 @@ fn hookable(image: &Image, target: usize) -> Result<(), String> {
         .map_err(|refusal| refusal.describe("message_row: MessageRow::render"))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
     let target = match locate_message_row_render(image) {
         Ok(t) => t,

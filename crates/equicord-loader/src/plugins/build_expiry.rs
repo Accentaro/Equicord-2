@@ -1,5 +1,6 @@
 use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind, Register};
 
+use crate::features::{Attach, Feature};
 use crate::plugins::{Dev, Plugin};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::image::{Image, Survivors, choose};
@@ -11,6 +12,11 @@ pub static PLUGIN: Plugin = define_plugin! {
     tags: &["Utility"],
     restart_needed: true,
     required: true,
+};
+
+pub const FEATURE: Feature = Feature {
+    name: "build_expiry",
+    attach: Attach::line(disable).silent().when(|| PLUGIN.enabled()),
 };
 
 const EXPIRY: u64 = 0x4819_0800;

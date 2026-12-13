@@ -3,8 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::{functions_referencing, x86_entry};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "gif_paste",
+    attach: Attach::line(install).silent(),
+};
 
 static GIF_PASTE_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -68,7 +74,7 @@ extern "C-unwind" fn gif_paste_detour(
     f(pane, url, title, meta, effective, win, cx);
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_gif_paste(image) {
         Ok(target) => {
             match unsafe { Hook::install(target, gif_paste_detour as *const () as usize, &GIF_PASTE_TRAMP) } {

@@ -16,11 +16,19 @@ use serde_json::{Value, json};
 
 use crate::api::{SharedString, datastore, settings_model};
 use crate::components::gpui::interned_asset;
+#[cfg(any(windows, target_os = "macos"))]
+use crate::features::{Attach, Feature};
 use crate::log;
 use crate::plugins::natives;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots, X86Jumps, X86Rule};
+
+#[cfg(any(windows, target_os = "macos"))]
+pub const FEATURE: Feature = Feature {
+    name: "notifications",
+    attach: Attach::line(install),
+};
 
 type AppTask = Box<dyn FnOnce(*mut c_void) + Send>;
 
@@ -471,7 +479,7 @@ fn locate(image: &Image) -> Result<[usize; 2], String> {
     Ok([toast, flush])
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let [toast, flush] = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("notifications: {err}"),

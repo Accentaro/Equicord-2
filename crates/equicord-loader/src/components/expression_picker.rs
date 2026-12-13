@@ -12,6 +12,7 @@ use std::{
 use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, Register};
 use serde_json::{Value, json};
 
+use crate::features::{Attach, Feature};
 use crate::{
     components::gpui::{self, Div, Gpui, Places},
     plugin_api::extensions::{self, ExtensionEntry},
@@ -20,6 +21,11 @@ use crate::{
         hook::{Hook, replace_direct_call},
         image::Image,
     },
+};
+
+pub const FEATURE: Feature = Feature {
+    name: "expression_picker",
+    attach: Attach::line(install),
 };
 
 #[path = "expression_video.rs"]
@@ -1088,7 +1094,7 @@ unsafe extern "C-unwind" fn render_panel(out: *mut c_void, child: *mut [u64; 4])
     unsafe { original(out, &mut element) }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     if !cfg!(all(windows, target_arch = "x86_64")) {
         return "expression_picker: unavailable on this platform".into();
     }

@@ -3,8 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::{address_loads, functions_referencing};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "color_sighted",
+    attach: Attach::line(install).silent(),
+};
 
 static COLOR_SIGHTED_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -82,7 +88,7 @@ extern "C" fn color_sighted_detour(out: *mut f32, avatar_size: u8, status: u8, i
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_color_sighted(image) {
         Ok(target) => {
             match unsafe { Hook::install(target, color_sighted_detour as *const () as usize, &COLOR_SIGHTED_TRAMP) } {
@@ -101,7 +107,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_color_sighted(image) {
         Ok(target) => match hookable(image, target) {
             Ok(()) => {

@@ -13,11 +13,17 @@ use serde_json::{Value, json};
 
 use crate::api::gateway::{self, Verdict};
 use crate::api::rest;
+use crate::features::{Attach, Feature};
 use crate::log;
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Image, Survivors, choose};
 use crate::utils::intern::Interner;
+
+pub const FEATURE: Feature = Feature {
+    name: "messages",
+    attach: Attach::line(install),
+};
 
 static POLL: AtomicUsize = AtomicUsize::new(0);
 static CREATE: AtomicUsize = AtomicUsize::new(0);
@@ -1031,7 +1037,7 @@ pub(crate) fn locate_local_delete(image: &Image, _send_bytes: usize) -> Result<u
     }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let (poll_at, create_at, channel) = match locate(image) {
         Ok(found) => found,
         Err(err) => return err,

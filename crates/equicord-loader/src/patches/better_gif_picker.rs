@@ -7,9 +7,15 @@ use iced_x86::{MemorySize, Mnemonic, OpKind, Register};
 
 use super::locate::{functions_referencing, read_u32, unique_caller, x86_code};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "better_gif_picker",
+    attach: Attach::line(install).silent(),
+};
 
 static GIF_LOAD_FAVS_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static GIF_PICKER_NEW_START: AtomicUsize = AtomicUsize::new(0);
@@ -216,7 +222,7 @@ extern "C-unwind" fn gif_load_favs_detour(this: *mut u8, query: *mut c_void, tra
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_better_gif_picker(image) {
         Ok(targets) => {
             GIF_PICKER_NEW_START.store(targets.gif_picker_new_start, Ordering::Release);
@@ -247,7 +253,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_better_gif_picker(image) {
         Ok(t) => match hookable(image, &t) {
             Ok(()) => {

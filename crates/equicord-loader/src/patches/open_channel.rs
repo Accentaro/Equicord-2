@@ -7,12 +7,18 @@ use iced_x86::Mnemonic;
 use serde_json::Value;
 
 use super::locate::{functions_referencing, read_u32, x86_code, x86_entry};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::extensions;
 use crate::plugin_api::notifications;
 use crate::plugins::natives;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "open_channel",
+    attach: Attach::line(install).silent(),
+};
 
 const WORKSPACE: &str = "discord_desktop_workspace::workspace::Workspace";
 const LINK: &[u8] = b"discord_desktop_workspace::nav::channel_links::<impl discord_desktop_workspace::workspace::Workspace>::open_channel_link::{{closure}}";
@@ -233,7 +239,7 @@ fn parse(args: &Value) -> Result<Target, String> {
     })
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let found = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("open_channel: {err}"),

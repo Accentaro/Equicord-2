@@ -9,10 +9,16 @@ use iced_x86::{Mnemonic, OpKind};
 
 use super::locate::{read_u32, x86_body};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Addressing, Ins};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "no_typing_animation",
+    attach: Attach::line(install).silent(),
+};
 
 #[cfg(target_arch = "aarch64")]
 static TYPING_DOTS_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -219,7 +225,7 @@ unsafe extern "C" {
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_no_typing_animation(image) {
         Ok(targets) => {
             let ha = unsafe {
@@ -258,7 +264,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match pulse_config(image) {
         Ok((config, original)) => {
             *TYPING_PULSE_CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = Some((config, original));

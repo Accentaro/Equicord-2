@@ -6,8 +6,14 @@ use iced_x86::Mnemonic;
 
 use super::locate::{address_loads, external_callees_of, follow_tail_branches, unique_caller, x86_code};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "better_folders",
+    attach: Attach::line(install).silent(),
+};
 
 static TOGGLE_FOLDER_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static SET_FOLDER_EXP_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -382,7 +388,7 @@ extern "C" fn set_guild_folder_expanded_detour(client: *mut c_void, folder_id: u
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_better_folders(image) {
         Ok(targets) => {
             COLLAPSE_ALL_FOLDERS_FN.store(targets.collapse_all_guild_folders, Ordering::Release);
@@ -419,7 +425,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_better_folders(image) {
         Ok(t) => match hookable(image, &t) {
             Ok(()) => {

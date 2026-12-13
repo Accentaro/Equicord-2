@@ -17,6 +17,8 @@ use std::time::Duration;
 #[cfg(windows)]
 use iced_x86::{Code, Decoder, DecoderOptions, Mnemonic, OpKind, Register};
 
+#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+use crate::features::{Attach, Feature};
 use crate::plugins::{Dev, Plugin};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64::{self, Ins};
@@ -24,6 +26,12 @@ use crate::utils::hook::Hook;
 use crate::utils::image::Image;
 #[cfg(windows)]
 use crate::utils::image::{Survivors, choose};
+
+#[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
+pub const FEATURE: Feature = Feature {
+    name: "devtools",
+    attach: Attach::line(enable).when(|| PLUGIN.enabled()),
+};
 
 pub static PLUGIN: Plugin = define_plugin! {
     name: "DevTools",

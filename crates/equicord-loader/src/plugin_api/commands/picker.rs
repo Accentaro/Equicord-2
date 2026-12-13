@@ -12,12 +12,18 @@ use std::sync::{Arc, Mutex};
 use iced_x86::{Decoder, DecoderOptions, Instruction, MemorySize, Mnemonic, Register};
 
 use crate::components::gpui::call_target;
+use crate::features::{Attach, Feature};
 use crate::log;
 use crate::plugin_api::commands;
 use crate::utils::arguments;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "commands",
+    attach: Attach::line(install),
+};
 
 const BUILT_IN_STRIDE: usize = 0x58;
 const COMMAND_SIZES: [usize; 2] = [0x238, 0xa0];
@@ -680,7 +686,7 @@ pub fn locate_executor(image: &Image) -> Result<(usize, usize), String> {
     Ok((rewrite_fn, try_alloc))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("commands: {err}"),

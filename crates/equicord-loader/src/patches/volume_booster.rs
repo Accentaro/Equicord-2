@@ -9,10 +9,16 @@ use iced_x86::{Decoder, DecoderOptions};
 
 use super::locate::{address_loads, adrp_add_targets, external_callees_of, functions_referencing, read_u32, x86_code};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "volume_booster",
+    attach: Attach::line(install).silent(),
+};
 
 #[cfg(target_arch = "aarch64")]
 static AMP_TO_PERC_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -414,7 +420,7 @@ fn on_volume_setting_change(key: &str) {
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_volume_booster(image) {
         Ok(targets) => {
             AMP_TO_PERC_INNER.store(targets.amp_to_perceptual_inner, Ordering::Relaxed);
@@ -446,7 +452,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let volume = locate_volume_booster(image).and_then(|targets| {
         let cell = crate::utils::sys::alloc_data_near(targets.amp_to_perceptual_f32, 16);
         if cell == 0 {

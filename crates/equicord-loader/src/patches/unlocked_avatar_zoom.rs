@@ -10,7 +10,13 @@ use iced_x86::{Instruction, Mnemonic};
 use super::locate::{FMOV_S0_1_0, adrp_add_targets, follow_tail_branches, read_u32, x86_body};
 use crate::api::settings_model;
 use crate::components::gpui;
+use crate::features::{Attach, Feature};
 use crate::utils::image::{Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "unlocked_avatar_zoom",
+    attach: Attach::line(install).silent(),
+};
 
 // Live-patchable `fmov s1, #2.0` (`0x1e201001`) addresses for UnlockedAvatarZoom, `movss` loads of 2.0 on x86-64.
 static ZOOM_CLAMP_SITES: Mutex<Vec<usize>> = Mutex::new(Vec::new());
@@ -303,7 +309,7 @@ fn on_avatar_zoom_setting_change(key: &str) {
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_unlocked_avatar_zoom(image) {
         Ok(targets) => {
             *ZOOM_CLAMP_SITES.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -321,7 +327,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let zoom = locate_unlocked_avatar_zoom(image).and_then(|targets| {
         let cell = crate::utils::sys::alloc_data_near(targets.slider_max_site, 4);
         if cell == 0 {

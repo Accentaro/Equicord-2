@@ -4,8 +4,14 @@ use iced_x86::{Code, Mnemonic};
 
 use super::locate::{FMOV_S0_1_0, LivePatchTarget, functions_referencing, read_u32, x86_code};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "plain_folder_icon",
+    attach: Attach::line(install).silent(),
+};
 
 // Live-patchable `(addr, orig_word, enabled_word)` for PlainFolderIcon.
 static PLAIN_FOLDER_SITE: Mutex<Option<(usize, u32, u32)>> = Mutex::new(None);
@@ -102,7 +108,7 @@ fn on_plain_folder_setting_change(path: &str) {
     }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_plain_folder_icon(image) {
         Ok(target) => {
             *PLAIN_FOLDER_SITE.lock().unwrap_or_else(|e| e.into_inner()) =

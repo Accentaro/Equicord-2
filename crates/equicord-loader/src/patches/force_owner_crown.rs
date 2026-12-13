@@ -6,11 +6,17 @@ use iced_x86::{Code, Mnemonic, OpKind, Register};
 
 use super::locate::{functions_referencing, x86_code};
 use crate::api::{settings_model, state};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::member_list_decorators;
 use crate::utils::arguments::{self, Abi};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "force_owner_crown",
+    attach: Attach::line(install).silent(),
+};
 
 static TRAMPOLINES: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 static USER_ID: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
@@ -339,7 +345,7 @@ core::arch::global_asm!(
     tramps = sym TRAMPOLINES,
 );
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match entry(image) {
         Ok(targets) => targets,
         Err(e) => return format!("ForceOwnerCrown: {e}"),

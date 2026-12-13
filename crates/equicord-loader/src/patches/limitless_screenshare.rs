@@ -5,9 +5,15 @@ use iced_x86::{Mnemonic, OpKind, Register};
 use super::locate::{functions_referencing, read_u32, x86_body, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
 use crate::components::gpui;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "limitless_screenshare",
+    attach: Attach::line(install).silent(),
+};
 
 static SCREENSHARE_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -97,7 +103,7 @@ extern "C-unwind" fn screenshare_quality_detour(
     f(a0, a1, a2, a3, a4, a5)
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_limitless_screenshare(image) {
         Ok(target) => match unsafe {
             Hook::install(

@@ -6,10 +6,16 @@ use iced_x86::{InstructionInfoFactory, Mnemonic, OpAccess, Register};
 use super::locate::{functions_referencing, x86_code};
 use crate::api::settings_model;
 use crate::components::gpui::{self, Gpui};
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Bounded, Callees, Image};
 
 const HEIGHT_CALLERS_MAX: u32 = 31;
+
+pub const FEATURE: Feature = Feature {
+    name: "no_role_headers",
+    attach: Attach::line(install).silent(),
+};
 
 static ROLE_HEADER_HEIGHT_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static ROLE_HEADER_ROW_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -217,7 +223,7 @@ core::arch::global_asm!(
 );
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_no_role_headers(image) {
         Ok(targets) => {
             let ha = unsafe {
@@ -252,7 +258,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_no_role_headers(image) {
         Ok(t) => match hookable(image, &t) {
             Ok(()) => {

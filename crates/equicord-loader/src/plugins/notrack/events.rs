@@ -5,10 +5,16 @@ use iced_x86::{Code, ConditionCode, Decoder, DecoderOptions, Register};
 
 use super::BADGES;
 use crate::api::settings_model::{self, ANALYTICS};
+use crate::features::{Attach, Feature};
 use crate::utils::arguments::{self, Abi, Refusal};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots, X86Rule};
+
+pub const FEATURE: Feature = Feature {
+    name: "notrack",
+    attach: Attach::line(install),
+};
 
 static GATE_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static TRACK_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -354,7 +360,7 @@ fn locate(image: &Image) -> Result<([usize; 2], bool), String> {
     Ok(([gate, track], inlined))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let ([gate, track], inlined) = match locate(image) {
         Ok(found) => found,
         Err(err) => return err,

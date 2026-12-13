@@ -3,8 +3,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::{functions_referencing, x86_entry};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "block_krisp",
+    attach: Attach::line(install).silent(),
+};
 
 static KRISP_INIT_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -28,7 +34,7 @@ extern "C-unwind" fn krisp_init_detour(working_dir: *const c_void, log_cb: *cons
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_block_krisp(image) {
         Ok(target) => {
             match unsafe { Hook::install(target, krisp_init_detour as *const () as usize, &KRISP_INIT_TRAMP) } {
@@ -44,7 +50,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_block_krisp(image) {
         Ok(target) => {
             match unsafe { Hook::install(target, krisp_init_detour as *const () as usize, &KRISP_INIT_TRAMP) } {

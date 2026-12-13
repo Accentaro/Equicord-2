@@ -10,8 +10,20 @@ use super::locate::functions_referencing;
 use super::locate::x86_entry;
 use crate::api::settings_model;
 use crate::components::settings::tabs::cloud;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "middle_click_tweaks",
+    attach: Attach::line(install).silent(),
+};
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub const TOOLBOX_INPUT: Feature = Feature {
+    name: "toolbox_input",
+    attach: Attach::line(install_toolbox_input).silent(),
+};
 
 #[cfg(target_arch = "aarch64")]
 static MAC_OPEN_URL_TRAMP: AtomicUsize = AtomicUsize::new(0);

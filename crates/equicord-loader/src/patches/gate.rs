@@ -1,7 +1,13 @@
 use iced_x86::{Decoder, DecoderOptions, Mnemonic, OpKind, Register};
 
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "gate",
+    attach: Attach::line(open),
+};
 
 // No file I/O, so it is safe to call from the entry point under the loader lock.
 pub fn open(image: &Image) -> String {

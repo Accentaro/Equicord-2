@@ -17,12 +17,18 @@ use serde_json::json;
 use crate::api::SharedString;
 use crate::bridge;
 use crate::components::gpui;
+use crate::features::{Attach, Feature};
 #[cfg(target_arch = "aarch64")]
 use crate::log;
 use crate::plugin_api::extensions;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Bounded, Callees, Follow, Image, Own};
+
+pub const FEATURE: Feature = Feature {
+    name: "context_menu",
+    attach: Attach::line(install),
+};
 
 const ENTRY_LIMIT: usize = 0x400;
 const ITEM_OFFSET: usize = 0x20;
@@ -3136,7 +3142,7 @@ core::arch::global_asm!(
 );
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("context_menu: {err}"),
@@ -3836,7 +3842,7 @@ extern "C-unwind" fn eq_menu_from_entries_x86(out: Rows, entries: Rows) -> Rows 
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let builders = locate_builders_x86(image);
     let rows = builders[0]
         .1

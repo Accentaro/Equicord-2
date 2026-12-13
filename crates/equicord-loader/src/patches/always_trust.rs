@@ -3,10 +3,16 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::{FEW_CALLERS_SITES_MAX, OUTSIDE_DIRECT_AND_SLOT_CALLS, functions_referencing, read_u32, x86_code};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arguments::forwards;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Bounded, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "always_trust",
+    attach: Attach::lines(install).silent(),
+};
 
 static DOWNLOAD_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static DOMAIN_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -202,7 +208,7 @@ fn hookable(image: &Image, targets: &AlwaysTrustTargets) -> Result<(), String> {
         .map_err(|refusal| refusal.describe("AlwaysTrust: hook target"))
 }
 
-pub fn install(image: &Image) -> Vec<String> {
+fn install(image: &Image) -> Vec<String> {
     let name_check = match locate_name_check(image) {
         Ok(check) => {
             let line = format!("AlwaysTrust: server name check found at {:#x}", check.site - image.base);

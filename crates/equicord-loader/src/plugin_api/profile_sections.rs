@@ -13,8 +13,14 @@ use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Register};
 use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "profile_sections",
+    attach: Attach::line(install),
+};
 
 static POPOUT_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static MODAL_TRAMP: AtomicUsize = AtomicUsize::new(0);
@@ -452,7 +458,7 @@ core::arch::global_asm!(
 );
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
     let hooks = match locate_profile_bodies(image) {
         Ok(h) => h,
@@ -543,7 +549,7 @@ extern "C-unwind" fn about_detour(
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
     let bodies = match locate_profile_bodies(image) {
         Ok(bodies) => bodies,

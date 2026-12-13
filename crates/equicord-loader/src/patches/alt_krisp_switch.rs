@@ -9,9 +9,15 @@ use super::locate::{
     x86_body, x86_code, x86_entry,
 };
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "alt_krisp_switch",
+    attach: Attach::line(install).silent(),
+};
 
 static ALT_KRISP_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static VOICE_PROC_PATCH_FN: AtomicUsize = AtomicUsize::new(0);
@@ -315,7 +321,7 @@ extern "C-unwind" fn alt_krisp_call_mut_detour(this: *mut c_void, checked: u8, w
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_alt_krisp_switch(image) {
         Ok(targets) => {
             VOICE_PROC_PATCH_FN.store(targets.set_voice_processing_patch, Ordering::Release);
@@ -341,7 +347,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_alt_krisp_switch(image) {
         Ok(targets) => {
             VOICE_PROC_PATCH_FN.store(targets.set_voice_processing_patch, Ordering::Release);

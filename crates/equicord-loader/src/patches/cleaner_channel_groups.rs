@@ -4,8 +4,14 @@ use iced_x86::{Code, MemorySize, Mnemonic};
 
 use super::locate::{LivePatchTarget, functions_referencing, read_u32, x86_code, x86_has_immediate};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "cleaner_channel_groups",
+    attach: Attach::line(install).silent(),
+};
 
 // Live-patchable `(addr, orig_word, enabled_word)` for CleanerChannelGroups.
 static CLEANER_GROUPS_SITE: Mutex<Option<(usize, u32, u32)>> = Mutex::new(None);
@@ -181,7 +187,7 @@ fn on_cleaner_groups_setting_change(path: &str) {
     }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_cleaner_channel_groups(image) {
         Ok(target) => {
             *CLEANER_GROUPS_SITE.lock().unwrap_or_else(|e| e.into_inner()) =

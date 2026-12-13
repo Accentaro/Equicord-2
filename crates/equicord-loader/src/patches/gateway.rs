@@ -10,11 +10,17 @@ use iced_x86::{Decoder, DecoderOptions, InstructionInfoFactory, Mnemonic, OpAcce
 
 use super::locate::{FEW_CALLERS_SITES_MAX, read_u32, x86_code};
 use crate::api::gateway::{self, GatewayOp, OutboundVerdict};
+use crate::features::{Attach, Feature};
 use crate::log;
 use crate::utils::arguments::{self, Abi};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Bounded, Callees, Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "gateway",
+    attach: Attach::line(install),
+};
 
 type Handle = extern "C-unwind" fn(*mut u8, *mut u8, *const [usize; 2], *const usize, u64, *mut u8) -> *mut u8;
 #[cfg(not(target_arch = "aarch64"))]

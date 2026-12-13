@@ -18,7 +18,15 @@ pub struct Response {
 type Done = Box<dyn FnOnce(Result<Response, String>) + Send>;
 
 #[cfg(any(windows, target_os = "macos"))]
-pub use native::{Layout, StaticBytesVtable, core, defaults, install, put_body, resolved, take_bytes};
+use native::install;
+#[cfg(any(windows, target_os = "macos"))]
+pub use native::{Layout, StaticBytesVtable, core, defaults, put_body, resolved, take_bytes};
+
+#[cfg(any(windows, target_os = "macos"))]
+pub const FEATURE: crate::features::Feature = crate::features::Feature {
+    name: "rest",
+    attach: crate::features::Attach::line(install),
+};
 
 // request is {"method", "path", "body"?, "headers"?}.
 #[cfg(test)]
@@ -2888,7 +2896,7 @@ mod native {
 
     // Only the spawn hook has to be in place before Phoenix starts. The rest is
     // resolved on the first request.
-    pub fn install(image: &Image) -> String {
+    pub(super) fn install(image: &Image) -> String {
         let _ = IMAGE.set((image.base, image.size));
         let spawn = match hookable_spawn(image) {
             Ok(spawn) => spawn,

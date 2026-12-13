@@ -9,10 +9,16 @@ use serde_json::Value;
 use super::locate::{functions_referencing, read_u32, x86_code, x86_entry, x86_has_immediate};
 use crate::api::{SharedString, settings_model};
 use crate::components::gpui::{self, Gpui};
+use crate::features::{Attach, Feature};
 use crate::plugins::natives;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "anonymise_file_names",
+    attach: Attach::line(install).silent(),
+};
 
 const ROW: usize = 0x2c8;
 const OLD_ROW: usize = 0x2e0;
@@ -193,7 +199,7 @@ fn locate(image: &Image) -> Result<(usize, usize), String> {
     Ok((x86_entry(image, add, 3)?, row))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let (target, row) = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("AnonymiseFileNames: {err}"),

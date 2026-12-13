@@ -9,8 +9,14 @@ use super::force_owner_crown;
 use super::locate::{address_loads, functions_referencing, read_u32, x86_code};
 use crate::api::{SharedString, settings_model, state};
 use crate::components::gpui::{self, Gpui};
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "better_activities",
+    attach: Attach::line(install).silent(),
+};
 
 const IMAGE_LIMIT: usize = 0x200;
 const URL_LIMIT: usize = 512;
@@ -558,7 +564,7 @@ pub fn native() -> Option<&'static Targets> {
     NATIVE.get()?.first()
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate(image) {
         Ok(targets) => {
             let status = targets[0].status;

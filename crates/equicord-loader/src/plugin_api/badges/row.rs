@@ -9,11 +9,17 @@ use serde_json::json;
 
 use crate::api::SharedString;
 use crate::components::gpui::{self, Div, Gpui, MODAL_SIZE_LG, MODAL_SIZE_SM};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::badges::{self, ProfileBadge, Source};
 use crate::plugins::{self, natives};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::{Callees, Image};
 use crate::utils::leaked_text;
+
+pub const FEATURE: Feature = Feature {
+    name: "badges",
+    attach: Attach::line(install),
+};
 
 const ROW_ARGUMENTS: usize = 7;
 const ITEMS_ARGUMENTS: usize = 6;
@@ -1044,7 +1050,7 @@ pub fn refresh() {
     let _ = crate::plugin_api::notifications::on_app(Gpui::notify_current_view);
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let row = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("badges: {err}"),

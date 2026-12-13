@@ -11,10 +11,16 @@ use super::locate::{functions_referencing, read_u32, x86_code};
 use crate::api::gateway::GatewayOp;
 use crate::api::settings_model;
 use crate::components::gpui::{self, Div, Gpui, MODAL_SIZE_SM, Places, open_custom_view_modal, redraw_view};
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
 use crate::utils::leaked_text;
+
+pub const FEATURE: Feature = Feature {
+    name: "clickable_roles",
+    attach: Attach::line(install).silent(),
+};
 
 const MESSAGE_TYPES: [&[u8]; 2] = [
     b"discord_desktop_profile_view::roles::RolesMsg",
@@ -609,7 +615,7 @@ fn hookable(image: &Image, targets: &Targets) -> Result<(), String> {
         .map_err(|refusal| refusal.describe("ClickableRoles"))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate(image) {
         Ok(targets) => targets,
         Err(err) => return err,

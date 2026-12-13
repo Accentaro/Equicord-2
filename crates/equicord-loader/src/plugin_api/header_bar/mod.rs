@@ -16,11 +16,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::collapsible_menu;
 use crate::plugin_api::extensions::ExtensionEntry;
 use crate::plugin_api::header_bar::registry::{HeaderBarButton, Placement};
 use crate::utils::arguments;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "header_bar",
+    attach: Attach::line(install),
+};
 
 static HEADER_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -310,7 +316,7 @@ extern "C-unwind" fn detour(
     out
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
     let target = match entry(image) {
         Ok(t) => t,

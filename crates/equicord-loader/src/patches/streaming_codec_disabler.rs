@@ -5,11 +5,17 @@ use iced_x86::{Mnemonic, OpKind};
 
 use super::locate::{address_loads, read_u32, x86_body, x86_entry};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64;
 use crate::utils::arm64::Ins;
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "streaming_codec_disabler",
+    attach: Attach::line(install).silent(),
+};
 
 static CODEC_OFFERS_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static H264_FORCED_BIT: AtomicUsize = AtomicUsize::new(0);
@@ -230,7 +236,7 @@ core::arch::global_asm!(
     detour = sym codec_offers_detour,
 );
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     #[cfg(target_arch = "aarch64")]
     let detour = eq_codec_offers_entry as *const () as usize;
     #[cfg(target_arch = "x86_64")]

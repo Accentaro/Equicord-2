@@ -7,9 +7,15 @@ use serde_json::json;
 
 use super::locate::{functions_referencing, read_u32, x86_code, x86_entry};
 use crate::api::gateway;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "message_alerts",
+    attach: Attach::line(install).silent(),
+};
 
 static TRAMPOLINE: AtomicUsize = AtomicUsize::new(0);
 static APP_API: AtomicUsize = AtomicUsize::new(0);
@@ -164,7 +170,7 @@ extern "C-unwind" fn detour(
     shown
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let found = match locate(image) {
         Ok(found) => found,
         Err(err) => return format!("message_alerts: {err}"),

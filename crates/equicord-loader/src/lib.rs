@@ -1,6 +1,7 @@
 mod api;
 mod bridge;
 mod components;
+mod features;
 mod patches;
 mod plugin_api;
 mod plugins;
@@ -83,158 +84,16 @@ fn on_attach() {
     let host = Image::host();
     let answers = host.as_ref().map(restore_answers);
     plugins::register_native();
-    let mut status = vec![
-        host.as_ref()
-            .map_or_else(|| "gate: host image not found".to_owned(), patches::gate::open),
-    ];
+    let mut status = Vec::new();
+    features::GATE.attach(host.as_ref(), &mut status);
     status.extend(answers.iter().map(|answers| match answers {
         Ok((_, restored)) => restored.clone(),
         Err(off) => off.clone(),
     }));
     status.extend(host.as_ref().map(bridge::patch_builtins).unwrap_or_default());
-    #[cfg(any(windows, all(target_os = "macos", target_arch = "aarch64")))]
-    if plugins::devtools::PLUGIN.enabled() {
-        status.push(host.as_ref().map_or_else(
-            || "devtools: host image not found".to_owned(),
-            plugins::devtools::enable,
-        ));
+    for feature in features::ATTACH {
+        feature.attach(host.as_ref(), &mut status);
     }
-    status.push(
-        host.as_ref()
-            .map_or_else(|| "gateway: host image not found".to_owned(), patches::gateway::install),
-    );
-    #[cfg(any(windows, target_os = "macos"))]
-    status.push(
-        host.as_ref()
-            .map_or_else(|| "rest: host image not found".to_owned(), api::rest::install),
-    );
-    #[cfg(any(windows, target_os = "macos"))]
-    status.push(
-        host.as_ref()
-            .map_or_else(|| "typing: host image not found".to_owned(), patches::typing::install),
-    );
-    #[cfg(any(windows, target_os = "macos"))]
-    status.push(host.as_ref().map_or_else(
-        || "notifications: host image not found".to_owned(),
-        crate::plugin_api::notifications::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "context_menu: host image not found".to_owned(),
-        crate::plugin_api::context_menu::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "commands: host image not found".to_owned(),
-        crate::plugin_api::commands::picker::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "badges: host image not found".to_owned(),
-        crate::plugin_api::badges::row::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "banner: host image not found".to_owned(),
-        crate::plugin_api::notices::banner::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "chat_bar: host image not found".to_owned(),
-        crate::plugin_api::chat_buttons::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "expression_picker: host image not found".to_owned(),
-        components::expression_picker::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "header_bar: host image not found".to_owned(),
-        crate::plugin_api::header_bar::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "title bar: host image not found".to_owned(),
-        crate::plugin_api::header_bar::title_bar::install,
-    ));
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    if let Some(image) = host.as_ref() {
-        status.push(patches::middle_click_tweaks::install_toolbox_input(image));
-    }
-    status.push(host.as_ref().map_or_else(
-        || "user_area: host image not found".to_owned(),
-        crate::plugin_api::user_area::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "message_popover: host image not found".to_owned(),
-        crate::plugin_api::message_popover::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "profile_sections: host image not found".to_owned(),
-        crate::plugin_api::profile_sections::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "server_list: host image not found".to_owned(),
-        crate::plugin_api::server_list::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "member_list: host image not found".to_owned(),
-        crate::plugin_api::member_list_decorators::header::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "message_row: host image not found".to_owned(),
-        crate::plugin_api::message_decorations::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "theme_engine: host image not found".to_owned(),
-        components::theme_engine::install,
-    ));
-    if let Some(host) = &host {
-        #[cfg(windows)]
-        status.push(patches::text_gamma::install(host));
-        status.push(patches::disable_call_idle::install(host));
-        status.push(patches::unlimited_accounts::install(host));
-        status.push(patches::bypass_pin_prompt::install(host));
-        status.push(patches::limitless_screenshare::install(host));
-        status.push(patches::streaming_codec_disabler::install(host));
-        status.push(patches::no_rpc::install(host));
-        status.push(patches::volume_booster::install(host));
-        status.push(patches::block_krisp::install(host));
-        status.push(patches::unlocked_avatar_zoom::install(host));
-        status.push(patches::no_mosaic::install(host));
-        status.extend(patches::never_pause_previews::install(host));
-        status.push(patches::better_upload_button::install(host));
-        status.push(patches::no_typing_animation::install(host));
-        status.push(patches::gif_paste::install(host));
-        status.push(patches::better_folders::install(host));
-        status.push(patches::middle_click_tweaks::install(host));
-        status.push(patches::blur_nsfw::install(host));
-        status.push(patches::better_gif_picker::install(host));
-        status.push(patches::cleaner_channel_groups::install(host));
-        status.push(patches::plain_folder_icon::install(host));
-        status.push(patches::color_sighted::install(host));
-        status.push(patches::no_role_headers::install(host));
-        status.push(patches::better_activities::install(host));
-        status.push(patches::force_owner_crown::install(host));
-        status.push(patches::clickable_roles::install(host));
-        status.push(crate::plugin_api::member_list_decorators::rows::install(host));
-        status.push(patches::alt_krisp_switch::install(host));
-        status.push(patches::advanced_permissions::install(host));
-        status.push(patches::always_expand_profiles::install(host));
-        status.push(patches::always_expand_roles::install(host));
-        status.extend(patches::always_trust::install(host));
-        status.push(patches::mic_loopback_tester::install(host));
-        status.push(patches::font_loader::install(host));
-        status.extend(patches::native_audio::install(host));
-        status.push(patches::message_alerts::install(host));
-        status.push(patches::open_channel::install(host));
-        status.push(patches::anonymise_file_names::install(host));
-        status.push(patches::auto_zipper::install(host));
-    } else {
-        status.push("native_plugins: host image not found".to_owned());
-    }
-    #[cfg(any(windows, target_os = "macos"))]
-    status.push(host.as_ref().map_or_else(
-        || "messages: host image not found".to_owned(),
-        patches::messages::install,
-    ));
-    status.push(host.as_ref().map_or_else(
-        || "notrack: host image not found".to_owned(),
-        plugins::notrack::events::install,
-    ));
     if let Some(image) = host.as_ref() {
         status.push(crate::plugin_api::server_list::install_rail_fit(image));
     }
@@ -270,9 +129,7 @@ fn on_attach() {
         || "global shortcuts: host image not found".to_owned(),
         patches::global_shortcuts::install,
     ));
-    if let (Some(host), true) = (&host, plugins::build_expiry::PLUGIN.enabled()) {
-        status.push(plugins::build_expiry::disable(host));
-    }
+    features::BUILD_EXPIRY.attach(host.as_ref(), &mut status);
     let mut timings = StartupTimings::new(attach_started.elapsed());
     std::thread::spawn(move || {
         if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {

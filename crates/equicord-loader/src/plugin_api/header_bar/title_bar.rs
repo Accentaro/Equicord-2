@@ -8,11 +8,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use iced_x86::{Mnemonic, OpKind, Register};
 
 use crate::components::gpui::{self, Div, Gpui};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::header_bar::registry::Placement;
 use crate::plugin_api::notifications::card;
 use crate::utils::arguments;
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "title_bar",
+    attach: Attach::line(install).group("title bar"),
+};
 
 fn string_refs(image: &Image, label: &[u8]) -> impl Iterator<Item = usize> + use<> {
     image

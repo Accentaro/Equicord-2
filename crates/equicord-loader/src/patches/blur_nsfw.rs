@@ -6,9 +6,15 @@ use iced_x86::Mnemonic;
 
 use super::locate::{OUTSIDE_CALLS, last_external_b, read_u32, x86_body, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Image, SMALL_CALLEE_MAX_BYTES, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "blur_nsfw",
+    attach: Attach::line(install).silent(),
+};
 
 static BLUR_NSFW_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -142,7 +148,7 @@ extern "C-unwind" fn blur_nsfw_detour(media_input: *const c_void, filters: u8, p
     res
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_blur_nsfw(image) {
         // SAFETY: `target` starts the obscure reason picker and the detour forwards all 3 arguments.
         Ok(target) => {

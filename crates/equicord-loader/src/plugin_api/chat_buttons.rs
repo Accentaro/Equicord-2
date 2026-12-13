@@ -7,11 +7,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use serde_json::json;
 
 use crate::components::gpui::{self, Div, Gpui};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::collapsible_menu;
 use crate::plugin_api::extensions::{self, ExtensionEntry};
 use crate::utils::arguments::{self, Abi};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "chat_bar",
+    attach: Attach::line(install),
+};
 
 static ACTIONS_HOVERED: AtomicBool = AtomicBool::new(false);
 static ACTIONS_VIEW: AtomicU64 = AtomicU64::new(0);
@@ -676,7 +682,7 @@ unsafe extern "C-unwind" fn append(out: *mut Div, parent: *mut Div, list: *const
     }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::{Hook, replace_direct_call};
     let row = match action_row(image) {
         Ok(row) => row,

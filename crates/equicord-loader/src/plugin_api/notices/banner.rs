@@ -8,8 +8,14 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use crate::components::gpui::{self, Div, Gpui};
+use crate::features::{Attach, Feature};
 use crate::utils::arguments;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "banner",
+    attach: Attach::line(install),
+};
 
 static BANNER_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -199,7 +205,7 @@ extern "C-unwind" fn detour(out: *mut FrameNotices, a: usize, b: usize, c: usize
     out
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     use crate::utils::hook::Hook;
     let target = match entry(image) {
         Ok(target) => target,

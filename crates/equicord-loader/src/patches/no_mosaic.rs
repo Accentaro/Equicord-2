@@ -5,10 +5,16 @@ use iced_x86::{Mnemonic, OpKind, Register};
 
 use super::locate::{OUTSIDE_CALLS, external_callees_of, functions_referencing, read_u32, x86_code, x86_entry};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arguments::{self, Abi};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "no_mosaic",
+    attach: Attach::line(install).silent(),
+};
 
 static NO_MOSAIC_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static NO_MOSAIC_ALLOC: AtomicUsize = AtomicUsize::new(0);
@@ -399,7 +405,7 @@ extern "C-unwind" fn no_mosaic_detour(
     orig(out, ratios, len, max_width)
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     #[cfg(target_arch = "aarch64")]
     let detour = eq_no_mosaic_entry as *const () as usize;
     #[cfg(target_arch = "x86_64")]

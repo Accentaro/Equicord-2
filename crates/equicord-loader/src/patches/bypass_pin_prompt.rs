@@ -2,8 +2,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::locate::x86_entry;
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "bypass_pin_prompt",
+    attach: Attach::line(install).silent(),
+};
 
 static PIN_A_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -29,7 +35,7 @@ extern "C-unwind" fn pin_a_detour(a0: usize, a1: usize, skip_confirm: usize, a3:
     f(a0, a1, skip, a3, a4)
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_bypass_pin_prompt(image) {
         // SAFETY: `target` starts pin_message_shared::toggle and the detour forwards all 5 arguments.
         Ok(target) => match unsafe { Hook::install(target, pin_a_detour as *const () as usize, &PIN_A_TRAMP) } {

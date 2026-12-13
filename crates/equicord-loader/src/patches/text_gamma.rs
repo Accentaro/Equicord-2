@@ -1,4 +1,10 @@
+use crate::features::{Attach, Feature};
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "text_gamma",
+    attach: Attach::line(install).silent(),
+};
 
 pub fn locate_display_key(image: &Image) -> Result<usize, String> {
     match image.find(b"Avalon.Graphics\\")[..] {
@@ -9,7 +15,7 @@ pub fn locate_display_key(image: &Image) -> Result<usize, String> {
 }
 
 // The glyph shader can drop channels of 224 and up at the gamma Phoenix reads when this registry key exists.
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let key = match locate_display_key(image) {
         Ok(key) => key,
         Err(e) => return format!("text_gamma: {e}"),

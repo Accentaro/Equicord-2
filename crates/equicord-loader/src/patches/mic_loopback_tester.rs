@@ -5,9 +5,15 @@ use iced_x86::Code;
 use serde_json::Value;
 
 use super::locate::{address_loads, functions_referencing, last_external_b, lea_sites_in, x86_code};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::notifications;
 use crate::plugins::natives;
 use crate::utils::image::{Callees, Image, Slots};
+
+pub const FEATURE: Feature = Feature {
+    name: "mic_loopback_tester",
+    attach: Attach::line(install).silent(),
+};
 
 static SET_MIC_TEST_FN: AtomicUsize = AtomicUsize::new(0);
 
@@ -105,7 +111,7 @@ fn register_native() {
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_mic_loopback_tester(image) {
         Ok(target) => {
             SET_MIC_TEST_FN.store(target, Ordering::Release);
@@ -120,7 +126,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match entry(image) {
         Ok(target) => {
             SET_MIC_TEST_FN.store(target, Ordering::Release);

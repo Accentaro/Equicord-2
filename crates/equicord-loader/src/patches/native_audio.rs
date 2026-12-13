@@ -4,10 +4,16 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use iced_x86::Mnemonic;
 
 use super::locate::{external_callees_of, functions_referencing, read_u32, x86_body, x86_has_immediate};
+use crate::features::{Attach, Feature};
 use crate::plugin_api::audio_player;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Follow, Image, Own};
+
+pub const FEATURE: Feature = Feature {
+    name: "native_audio",
+    attach: Attach::lines(install).silent(),
+};
 
 static NATIVE_AUDIO_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static PLAY_FLAG: AtomicBool = AtomicBool::new(false);
@@ -247,7 +253,7 @@ unsafe extern "C-unwind" fn play_bundled_core_detour(
     audio_player::play_for_phoenix(sound);
 }
 
-pub fn install(image: &Image) -> Vec<String> {
+fn install(image: &Image) -> Vec<String> {
     let mut status = vec![install_hook(image)];
     match locate_bundled(image) {
         Ok(sounds) => audio_player::set_bundled(

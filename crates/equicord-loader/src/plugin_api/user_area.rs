@@ -25,10 +25,16 @@ use serde_json::{Value, json};
 
 use crate::api::{ARC_TAG, settings_model};
 use crate::components::gpui::{self, Div, Gpui};
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 #[cfg(target_os = "macos")]
 use crate::utils::fnv::{FNV1A_64_OFFSET, fnv1a_64};
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "user_area",
+    attach: Attach::line(install),
+};
 
 static USER_AREA_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static CONTROL_TRAMP: AtomicUsize = AtomicUsize::new(0);

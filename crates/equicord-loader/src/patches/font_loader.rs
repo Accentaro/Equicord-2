@@ -8,12 +8,18 @@ use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, Register};
 use super::locate::{functions_referencing, unique_caller_of};
 use crate::api::settings_model;
 use crate::components::gpui;
+use crate::features::{Attach, Feature};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
 use crate::utils::intern::{Interner, PoolFull};
 
 const MOST_FONT_FAMILIES: usize = 32;
 const MOST_FONT_FAMILY_BYTES: usize = 128;
+
+pub const FEATURE: Feature = Feature {
+    name: "font_loader",
+    attach: Attach::line(install).silent(),
+};
 
 static RESOLVE_FONT_TRAMP: AtomicUsize = AtomicUsize::new(0);
 static FONT_LOADER_ENABLED: AtomicBool = AtomicBool::new(false);
@@ -424,7 +430,7 @@ extern "C" fn resolve_font_detour(text_system: *const c_void, font: *const [u8; 
 }
 
 #[cfg(target_arch = "aarch64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_font_loader(image) {
         Ok(target) => {
             sync_font_loader_state();
@@ -445,7 +451,7 @@ pub fn install(image: &Image) -> String {
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_font_loader(image) {
         Ok(target) => match hookable(image, target) {
             Ok(()) => {

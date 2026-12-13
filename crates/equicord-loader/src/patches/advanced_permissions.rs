@@ -9,10 +9,16 @@ use super::locate::{OUTSIDE_DIRECT_AND_SLOT_CALLS, functions_referencing, read_u
 use crate::api::{SharedString, settings_model};
 use crate::components::gpui::locate::{Base, abi, field_load};
 use crate::components::gpui::{self, Gpui};
+use crate::features::{Attach, Feature};
 use crate::utils::arguments::forwards;
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "advanced_permissions",
+    attach: Attach::line(install).silent(),
+};
 
 const EXPANDED_WINDOW: usize = 0x20;
 const LONGEST_X86: usize = 15;
@@ -688,7 +694,7 @@ fn hookable(image: &Image, targets: &Targets) -> Result<(), String> {
         .map_err(|refusal| refusal.describe("AdvancedPermissions: hook target"))
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     let targets = match locate(image) {
         Ok(targets) => targets,
         Err(err) => return err,

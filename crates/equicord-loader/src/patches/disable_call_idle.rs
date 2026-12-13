@@ -5,9 +5,15 @@ use iced_x86::{Mnemonic, OpKind};
 
 use super::locate::{functions_referencing, read_u32, x86_body, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::Image;
+
+pub const FEATURE: Feature = Feature {
+    name: "disable_call_idle",
+    attach: Attach::line(install).group("native_plugins"),
+};
 
 static CALL_IDLE_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -91,7 +97,7 @@ extern "C-unwind" fn call_idle_detour(app: *const c_void, force_reset: u8) {
     }
 }
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     match locate_disable_call_idle(image) {
         Ok(target) => {
             match unsafe { Hook::install(target, call_idle_detour as *const () as usize, &CALL_IDLE_TRAMP) } {

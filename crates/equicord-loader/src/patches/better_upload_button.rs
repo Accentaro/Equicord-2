@@ -6,9 +6,15 @@ use iced_x86::Mnemonic;
 
 use super::locate::{read_u32, x86_code, x86_entry, x86_has_immediate};
 use crate::api::settings_model;
+use crate::features::{Attach, Feature};
 use crate::utils::arm64::{self, Ins};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Branch, Image};
+
+pub const FEATURE: Feature = Feature {
+    name: "better_upload_button",
+    attach: Attach::line(install).silent(),
+};
 
 static UPLOAD_BTN_TRAMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -136,7 +142,7 @@ core::arch::global_asm!(
     tramp = sym UPLOAD_BTN_TRAMP,
 );
 
-pub fn install(image: &Image) -> String {
+fn install(image: &Image) -> String {
     #[cfg(not(all(target_arch = "x86_64", not(windows))))]
     let detour = upload_button_detour as *const () as usize;
     #[cfg(all(target_arch = "x86_64", not(windows)))]
