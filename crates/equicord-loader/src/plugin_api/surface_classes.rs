@@ -17,7 +17,8 @@ const NATIVE_IDS: &[(&str, &str)] = &[
     ("sidebar", "sidebar-nav"),
     ("guildBar", "rail-nav"),
     ("channelList", "channel-list"),
-    ("membersList", "member-list-aside"),
+    // The outer panel stays mounted when the native list content is culled.
+    ("membersList", "side-panel-members"),
     ("titleBar", "app-title"),
     ("headerBar", "channel-header"),
     ("userArea", "account-row"),
@@ -151,6 +152,7 @@ pub(crate) struct PointerTarget {
     pub id: ElementId,
     pub native_id: String,
     pub suppresses_hitbox: bool,
+    pub hover_actor: bool,
     pub surface: &'static str,
     pub bounds: [f32; 4],
     pub parent: Option<std::sync::Arc<Self>>,

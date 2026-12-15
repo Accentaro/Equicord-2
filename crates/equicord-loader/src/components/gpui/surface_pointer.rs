@@ -125,13 +125,9 @@ pub(super) unsafe fn with_dispatch(window: usize, hits: Option<&PointerHits>, di
     };
 
     // GPUI replaces the hovered hitboxes during mouse dispatch.
-    let before: Vec<_> =
-        surface_refs::with_hover_hitboxes(window, unsafe { hits.hovered_ids(window) }, |ids| ids.collect());
+    let before = surface_refs::hovered_style_targets(window, unsafe { hits.hovered_ids(window) });
     dispatch();
-    let changed = surface_refs::with_hover_hitboxes(window, unsafe { hits.hovered_ids(window) }, |ids| {
-        before.into_iter().ne(ids)
-    });
-    if changed {
+    if before != surface_refs::hovered_style_targets(window, unsafe { hits.hovered_ids(window) }) {
         // SAFETY: mouse dispatch still owns this Window.
         if !unsafe { surface_animation::request_frame(window) } {
             surface_classes::redraw();
@@ -514,6 +510,7 @@ fn surface_pointer_capture_routes_through_disabled_ancestors_in_order() {
         native_id: surface_classes::native_id(surface).unwrap().into(),
         surface,
         suppresses_hitbox,
+        hover_actor: false,
         bounds: [0.0; 4],
         parent,
     };
