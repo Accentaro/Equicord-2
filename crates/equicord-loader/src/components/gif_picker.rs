@@ -519,6 +519,10 @@ fn content(g: &Gpui, data: &Value) -> Div {
         ),
         "results" => result_viewport(g, data),
         "loading" => g.child(g.stack(GAP), g.text("Searching GIFs…", 12.0, 400.0, MUTED)),
+        "rate-limited" => g.child(
+            g.stack(GAP),
+            g.text("Klipy is rate limited. Try again shortly.", 12.0, 400.0, MUTED),
+        ),
         "error" => g.child(g.stack(GAP), g.text("Could not load GIFs", 12.0, 400.0, MUTED)),
         _ => g.child(g.stack(GAP), g.text("No GIFs found", 12.0, 400.0, MUTED)),
     };
