@@ -295,24 +295,32 @@ mod native {
     };
     use crate::components::gpui;
     use crate::utils::arguments::{Abi, Refusal, abi, forwards};
-    use crate::utils::arm64::{self, Ins};
-    use crate::utils::hook::Hook;
-    #[cfg(target_arch = "aarch64")]
-    use crate::utils::hook::replace_direct_call;
+    use crate::utils::arm64::{self, Addressing, Ins};
+    use crate::utils::hook::{Hook, replace_direct_call};
     use crate::utils::image::{Callees, Image};
+    use iced_x86::{Code, Decoder, DecoderOptions, Register};
 
     struct Sites {
         profile: usize,
         header_call: Option<(usize, usize)>,
         username_row: usize,
         user_offset: usize,
+        full: FullRow,
+    }
+
+    struct FullRow {
+        site: usize,
+        target: usize,
+        mode_offset: usize,
     }
 
     static PROFILE_RENDER: AtomicUsize = AtomicUsize::new(0);
     static USERNAME_ROW: AtomicUsize = AtomicUsize::new(0);
     static USER_OFFSET: AtomicUsize = AtomicUsize::new(0);
+    static MODE_OFFSET: AtomicUsize = AtomicUsize::new(0);
+    static FULL_ROW: AtomicUsize = AtomicUsize::new(0);
 
-    thread_local! { static PROFILE: Cell<u64> = const { Cell::new(0) }; }
+    thread_local! { static PROFILE: Cell<(u64, bool)> = const { Cell::new((0, false)) }; }
 
     fn references(image: &Image, label: &[u8], prefix: usize) -> BTreeSet<usize> {
         image
@@ -344,6 +352,163 @@ mod native {
                 .map(|(index, bytes)| arm64::decode(u32::from_le_bytes(*bytes), start + index * 4))
                 .collect(),
         )
+    }
+
+    fn arm_mode(image: &Image, profile: usize, modal_site: usize) -> Option<usize> {
+        let entry = arm_code(image, profile, profile + 0x90)?;
+        let start = modal_site.checked_sub(0x150)?.max(profile);
+        let code = arm_code(image, start, modal_site)?;
+        let branch = code
+            .iter()
+            .rposition(|ins| matches!(ins, Ins::BCond { cond: 1, target } if *target > modal_site))?;
+        let Ins::Add {
+            rd: 31,
+            rn: mode,
+            imm: -1,
+            flags: true,
+        } = *code.get(branch.checked_sub(1)?)?
+        else {
+            return None;
+        };
+        let load = code[..branch - 1].iter().rposition(|ins| {
+            matches!(ins,
+                Ins::Load { rt, size: 1, mode: Addressing::Offset, simd: false, .. } if *rt == mode
+            )
+        })?;
+        let Ins::Load { rn: base, offset, .. } = code[load] else {
+            return None;
+        };
+        let Ins::Add { rn: card, imm, .. } = code[..load]
+            .iter()
+            .rev()
+            .copied()
+            .find(|ins| matches!(ins, Ins::Add { rd, flags: false, .. } if *rd == base))?
+        else {
+            return None;
+        };
+        entry
+            .contains(&Ins::MovReg { rd: card, rm: 0 })
+            .then(|| usize::try_from(imm + offset).ok())
+            .flatten()
+    }
+
+    fn x86_mode(image: &Image, profile: usize, modal_site: usize, card: Register) -> Option<usize> {
+        let bytes = image.read(profile, modal_site.checked_sub(profile)?)?;
+        let code: Vec<_> = Decoder::with_ip(64, bytes, profile as u64, DecoderOptions::NONE)
+            .into_iter()
+            .collect();
+        let mode = code
+            .iter()
+            .rposition(|ins| ins.code() == Code::Cmp_AL_imm8 && ins.immediate8() == 1)?;
+        code[..mode]
+            .iter()
+            .rev()
+            .take(14)
+            .find(|ins| {
+                ins.code() == Code::Mov_r8_rm8
+                    && ins.op0_register() == Register::AL
+                    && ins.memory_base() == card
+                    && ins.memory_index() == Register::None
+            })
+            .map(|ins| ins.memory_displacement64() as usize)
+    }
+
+    fn setter_body(image: &Image, target: usize, abi: Abi) -> Option<usize> {
+        match abi {
+            Abi::Arm64 => {
+                let body = match *arm_code(image, target, target + 4)?.first()? {
+                    Ins::B(body) => body,
+                    _ => target,
+                };
+                let (_, end) = image.function_bounds(body)?;
+                let code = arm_code(image, body, end.min(body + 24 * 4))?;
+                code.contains(&Ins::Mov { rd: 2, imm: 0x168 }).then_some(body)
+            }
+            Abi::Win64 | Abi::SysV => {
+                let copy_length = if abi == Abi::Win64 {
+                    Register::R8D
+                } else {
+                    Register::EDX
+                };
+                let (_, end) = image.function_bounds(target)?;
+                let code = image.read(target, end - target)?;
+                Decoder::with_ip(64, code, target as u64, DecoderOptions::NONE)
+                    .into_iter()
+                    .take(24)
+                    .any(|ins| {
+                        ins.code() == Code::Mov_r32_imm32
+                            && ins.op0_register() == copy_length
+                            && ins.immediate32() == 0x168
+                    })
+                    .then_some(target)
+            }
+        }
+    }
+
+    fn full_row(
+        image: &Image,
+        profile: usize,
+        header: usize,
+        modal: &BTreeSet<usize>,
+        abi: Abi,
+    ) -> Result<FullRow, String> {
+        let modal_calls: Vec<_> = image
+            .branches_of(profile, Callees::DIRECT_AND_SLOT_CALLS)
+            .into_iter()
+            .filter(|&(_, target)| modal.contains(&target))
+            .collect();
+        let [(modal_site, _)] = modal_calls[..] else {
+            return Err("full-profile render call is not unique".to_owned());
+        };
+        // The profile renderer branches to the modal layout when its card mode equals one.
+        let mode_offset = match abi {
+            Abi::Win64 => x86_mode(image, profile, modal_site, Register::R13),
+            Abi::SysV => x86_mode(image, profile, modal_site, Register::R14),
+            Abi::Arm64 => arm_mode(image, profile, modal_site),
+        }
+        .ok_or("profile mode field is missing")?;
+
+        let (_, end) = image.function_bounds(header).ok_or("profile header has no bounds")?;
+        let pronouns: Vec<_> = image
+            .find(b"profile-pronouns-field")
+            .into_iter()
+            .flat_map(|address| image.lea_refs(address))
+            .filter(|site| (header..end).contains(site))
+            .collect();
+        let [pronoun_site] = pronouns[..] else {
+            return Err("the alternate profile pronoun row is not unique".to_owned());
+        };
+        // The alternate layout fills its native username row from a list of children.
+        let bound = image
+            .find(b"profile-name-trailing")
+            .into_iter()
+            .flat_map(|address| image.lea_refs(address))
+            .filter(|site| (pronoun_site..end).contains(site))
+            .min()
+            .ok_or("the profile trailing-name row does not follow the pronoun row")?;
+        let calls: Vec<_> = image
+            .branches(header, end, Callees::DIRECT_AND_SLOT_CALLS)
+            .into_iter()
+            .filter(|&(site, _)| (pronoun_site..bound).contains(&site))
+            .filter(|&(site, target)| {
+                abi != Abi::Arm64
+                    || matches!(arm_code(image, site, site + 4).as_deref(),
+                    Some([Ins::Bl(actual)]) if *actual == target)
+            })
+            .filter_map(|(site, target)| Some((site, target, setter_body(image, target, abi)?)))
+            .collect();
+        let [(site, target, body)] = calls[..] else {
+            return Err(format!("found {} alternate username row insertion points", calls.len()));
+        };
+        forwards(image, body, 2).or_else(|error| match error {
+            Refusal::Fewer { .. } => Ok(()),
+            _ => Err(error.describe("alternate username row")),
+        })?;
+        Ok(FullRow {
+            site,
+            target,
+            mode_offset,
+        })
     }
 
     fn locate(image: &Image) -> Result<Sites, String> {
@@ -416,11 +581,13 @@ mod native {
             }
         }
         let user_offset = locate_profile_bodies(image)?.card_user;
+        let full = full_row(image, profile, header, &modal, abi)?;
         Ok(Sites {
             profile,
             header_call,
             username_row,
             user_offset,
+            full,
         })
     }
 
@@ -428,19 +595,22 @@ mod native {
         if card.is_null() {
             return render();
         }
-        // SAFETY: the render call supplies a live card with the user field verified by the locator.
-        let user = unsafe {
-            card.add(USER_OFFSET.load(Ordering::Relaxed))
-                .cast::<u64>()
-                .read_unaligned()
+        // SAFETY: the render call supplies a live card with the user and mode fields verified by the locator.
+        let (user, full) = unsafe {
+            (
+                card.add(USER_OFFSET.load(Ordering::Relaxed))
+                    .cast::<u64>()
+                    .read_unaligned(),
+                card.add(MODE_OFFSET.load(Ordering::Relaxed)).read() == 1,
+            )
         };
-        struct Restore(u64);
+        struct Restore((u64, bool));
         impl Drop for Restore {
             fn drop(&mut self) {
                 PROFILE.set(self.0);
             }
         }
-        let _restore = Restore(PROFILE.replace(user));
+        let _restore = Restore(PROFILE.replace((user, full)));
         render()
     }
 
@@ -490,7 +660,22 @@ mod native {
         // SAFETY: the verified native constructor's trampoline is initialized before the hook is installed.
         let original: Username = unsafe { std::mem::transmute(USERNAME_ROW.load(Ordering::Acquire)) };
         let row = original(id, len, tight, size, hidden);
-        append_icons(row, PROFILE.get())
+        let (user, full) = PROFILE.get();
+        if full && FULL_ROW.load(Ordering::Relaxed) != 0 {
+            return row;
+        }
+        append_icons(row, user)
+    }
+
+    extern "C-unwind" fn full_username_row(row: usize, children: *mut u8) -> usize {
+        type SetChildren = extern "C-unwind" fn(usize, *mut u8) -> usize;
+        // SAFETY: the redirected call was verified against the original child-list setter.
+        let original: SetChildren = unsafe { std::mem::transmute(FULL_ROW.load(Ordering::Acquire)) };
+        let (user, full) = PROFILE.get();
+        // The host appends the username group to this row. Insert the icons first,
+        // in the same order as the shared profile component in legacy Equicord.
+        let row = if full { append_icons(row, user) } else { row };
+        original(row, children)
     }
 
     fn append_icons(row: usize, user: u64) -> usize {
@@ -510,6 +695,7 @@ mod native {
             Err(error) => return format!("nickname_icons: {error}"),
         };
         USER_OFFSET.store(sites.user_offset, Ordering::Relaxed);
+        MODE_OFFSET.store(sites.full.mode_offset, Ordering::Relaxed);
         let row_hook = (sites.username_row, username_row as *const () as usize, &USERNAME_ROW);
         #[cfg(target_arch = "x86_64")]
         let hooks = {
@@ -556,10 +742,31 @@ mod native {
             }
         };
         match hooks {
-            Ok(()) => format!(
-                "nickname_icons: hooked inline username row at {:#x}",
-                sites.username_row - image.base
-            ),
+            Ok(()) => {
+                match replace_direct_call(
+                    image,
+                    sites.full.site,
+                    sites.full.target,
+                    full_username_row as *const () as usize,
+                    || {
+                        FULL_ROW.store(sites.full.target, Ordering::Release);
+                        Ok(())
+                    },
+                ) {
+                    Ok(()) => format!(
+                        "nickname_icons: hooked inline username row at {:#x} and full profile at {:#x}",
+                        sites.username_row - image.base,
+                        sites.full.site - image.base
+                    ),
+                    Err(error) => {
+                        FULL_ROW.store(0, Ordering::Relaxed);
+                        format!(
+                            "nickname_icons: hooked inline username row at {:#x}; full profile: {error}",
+                            sites.username_row - image.base
+                        )
+                    }
+                }
+            }
             Err((target, error)) => format!("nickname_icons: hook at {target:#x} failed: {error}"),
         }
     }
@@ -576,6 +783,13 @@ mod native {
             if let Some((site, target)) = sites.header_call {
                 assert!(image.call_refs(target).contains(&site));
             }
+            let header = image.function_start(sites.full.site).expect("full profile header");
+            assert!(
+                image
+                    .branches_of(header, Callees::DIRECT_AND_SLOT_CALLS)
+                    .contains(&(sites.full.site, sites.full.target)),
+                "verified full profile username call"
+            );
         }
     }
 }
