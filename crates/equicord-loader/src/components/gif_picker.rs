@@ -99,14 +99,9 @@ fn click(action: &str, app: *mut c_void) {
         _ => {
             if let Some(entry) = current() {
                 if let Some(id) = action.strip_prefix("pick:") {
-                    #[link(name = "user32")]
-                    unsafe extern "system" {
-                        fn GetKeyState(key: i32) -> i16;
-                    }
-                    // SAFETY: this runs during GPUI's mouse-down dispatch.
-                    if unsafe { GetKeyState(1) } < 0 {
-                        dispatch(&entry, "pick", Some(id));
-                    }
+                    dispatch(&entry, "pick", Some(id));
+                } else if action.starts_with("provider:") {
+                    dispatch(&entry, action, None);
                 } else {
                     let term = if let Some(index) = action
                         .strip_prefix("category:")

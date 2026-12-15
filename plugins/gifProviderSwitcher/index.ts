@@ -436,12 +436,17 @@ async function onPickerAction(event: Equicord.UiClickEvent): Promise<void> {
         return;
     }
 
-    if (action !== "pick" || !event.channelId || event.channelId === "0") return;
+    if (action !== "pick") return;
     const item = pickerItems.find(item => item.id === event.value);
     if (!item) return;
+    const channelId = event.channelId;
+    if (!channelId || channelId === "0") {
+        showToast?.("Could not find the channel to send this GIF.", "critical");
+        return;
+    }
     const term = pickerQuery.trim();
     try {
-        const res = await RestAPI.post({ url: "/channels/" + event.channelId + "/messages", body: { content: item.url } });
+        const res = await RestAPI.post({ url: "/channels/" + channelId + "/messages", body: { content: item.url } });
         if (!res.ok) throw new Error("GIF send failed");
         registerShare(item, term);
     } catch {
