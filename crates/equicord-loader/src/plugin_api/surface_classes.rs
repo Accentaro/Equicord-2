@@ -102,6 +102,8 @@ pub(crate) enum SurfaceEvent {
     Focus = 3,
     Blur = 4,
     Move = 5,
+    Enter = 6,
+    Leave = 7,
 }
 
 #[cfg(any(
@@ -168,7 +170,7 @@ impl PointerTarget {
     all(any(windows, target_os = "linux"), target_arch = "x86_64"),
     all(target_os = "macos", target_arch = "aarch64")
 ))]
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct PointerTargets {
     pub target: Option<PointerTarget>,
     pub related: Option<PointerTarget>,
@@ -191,8 +193,12 @@ pub(crate) struct FocusTarget {
 ))]
 impl SurfaceEvent {
     pub(crate) const FOCUS_MASK: u8 = (1 << Self::Focus as u8) | (1 << Self::Blur as u8);
-    pub(crate) const MOUSE_MASK: u8 =
-        (1 << Self::Down as u8) | (1 << Self::Over as u8) | (1 << Self::Out as u8) | (1 << Self::Move as u8);
+    pub(crate) const MOTION_MASK: u8 = (1 << Self::Over as u8)
+        | (1 << Self::Out as u8)
+        | (1 << Self::Move as u8)
+        | (1 << Self::Enter as u8)
+        | (1 << Self::Leave as u8);
+    pub(crate) const MOUSE_MASK: u8 = (1 << Self::Down as u8) | Self::MOTION_MASK;
     pub(crate) fn mask(self) -> u8 {
         1 << self as u8
     }
@@ -205,6 +211,8 @@ impl SurfaceEvent {
             Self::Focus => "onFocusCapture",
             Self::Blur => "onBlurCapture",
             Self::Move => "onMouseMoveCapture",
+            Self::Enter => "onMouseEnterCapture",
+            Self::Leave => "onMouseLeaveCapture",
         }
     }
 
@@ -216,6 +224,8 @@ impl SurfaceEvent {
             Self::Focus => "focus",
             Self::Blur => "blur",
             Self::Move => "mousemove",
+            Self::Enter => "mouseenter",
+            Self::Leave => "mouseleave",
         }
     }
 }
@@ -281,7 +291,7 @@ fn parse(json: &str) -> Result<Props, String> {
         } else if name == "observeRef" {
             props.observe_ref = value == true;
         } else if name == "observeEvents" {
-            props.events = value.as_u64().filter(|mask| *mask < 64).unwrap_or(0) as u8;
+            props.events = value.as_u64().and_then(|mask| u8::try_from(mask).ok()).unwrap_or(0);
         } else if name.starts_with("data-")
             && let Value::String(value) = value
         {

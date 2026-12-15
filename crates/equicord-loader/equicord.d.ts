@@ -433,7 +433,7 @@ declare namespace Equicord {
     }
 
     interface SurfacePointerEvent {
-        readonly type: "mousedown" | "mouseover" | "mouseout" | "mousemove";
+        readonly type: "mousedown" | "mouseover" | "mouseout" | "mousemove" | "mouseenter" | "mouseleave";
         readonly nativeEvent: SurfaceNativeEvent<SurfaceElement, SurfacePointerEvent["type"]>;
         composedPath(): SurfaceElement[];
         readonly cancelable: boolean;
@@ -483,6 +483,10 @@ declare namespace Equicord {
         onMouseDownCapture?: (event: SurfacePointerEvent) => void;
         onMouseOverCapture?: (event: SurfacePointerEvent) => void;
         onMouseOutCapture?: (event: SurfacePointerEvent) => void;
+        /** Fires when the pointer enters this surface, including its descendants. */
+        onMouseEnterCapture?: (event: SurfacePointerEvent) => void;
+        /** Fires when the pointer leaves this surface and all of its descendants. */
+        onMouseLeaveCapture?: (event: SurfacePointerEvent) => void;
         onMouseMoveCapture?: (event: SurfacePointerEvent) => void;
         onFocusCapture?: (event: SurfaceFocusEvent) => void;
         onBlurCapture?: (event: SurfaceFocusEvent) => void;

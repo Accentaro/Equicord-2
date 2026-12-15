@@ -415,20 +415,44 @@ unsafe fn deliver(
     id: u64,
     event: SurfaceEvent,
     input: MouseData,
-    targets: PointerTargets,
+    mut targets: PointerTargets,
     window: usize,
     app: usize,
 ) -> bool {
     let Some(deadline) = DEADLINE.get() else { return false };
-    if surface_classes::event_mask(surface) & event.mask() == 0 {
-        return false;
+    let mask = surface_classes::event_mask(surface);
+    let boundary = match event {
+        SurfaceEvent::Over => Some(SurfaceEvent::Enter),
+        SurfaceEvent::Out => Some(SurfaceEvent::Leave),
+        _ => None,
     }
-    // SAFETY: the native callback still owns Window and App. The engine takes
-    // only a snapshot and returns the flags before GPUI resumes dispatch.
-    let initial = unsafe { layout.control.default_prevented(window) };
-    let flags = crate::bridge::surface_pointer(surface, id, event, input, targets, initial, deadline);
-    unsafe { layout.control.apply(window, app, flags) };
-    flags & STOP_PROPAGATION != 0
+    .filter(|event| mask & event.mask() != 0)
+    .filter(|_| {
+        let mount = ElementId::Surface(id);
+        !targets
+            .related
+            .as_ref()
+            .is_some_and(|related| related.id == mount || related.ancestors().any(|ancestor| ancestor.id == mount))
+    });
+    let mut events = [Some(event).filter(|event| mask & event.mask() != 0), boundary]
+        .into_iter()
+        .flatten()
+        .peekable();
+    while let Some(event) = events.next() {
+        let snapshot = if events.peek().is_some() {
+            targets.clone()
+        } else {
+            std::mem::take(&mut targets)
+        };
+        // SAFETY: the native callback owns Window and App until capture returns.
+        let initial = unsafe { layout.control.default_prevented(window) };
+        let flags = crate::bridge::surface_pointer(surface, id, event, input, snapshot, initial, deadline);
+        unsafe { layout.control.apply(window, app, flags) };
+        if flags & STOP_PROPAGATION != 0 {
+            return true;
+        }
+    }
+    false
 }
 
 #[repr(C)]

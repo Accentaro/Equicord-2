@@ -1295,6 +1295,7 @@
     const surfaceEventCallbacks = new Map();
     const surfaceEventProperties = [
         "onMouseDownCapture", "onMouseOverCapture", "onMouseOutCapture", "onFocusCapture", "onBlurCapture", "onMouseMoveCapture",
+        "onMouseEnterCapture", "onMouseLeaveCapture",
     ];
 
     const surfaceElement = (id, surface, bounds, nativeId, ancestors) => {
