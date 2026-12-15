@@ -282,6 +282,8 @@ declare namespace Equicord {
         userProfileBadges?: readonly Equicord.ProfileBadge[];
         /** Shown after names in member lists and the DM list, see equicord.memberListDecorators. */
         renderMemberListDecorator?: Equicord.MemberListDecoratorFactory;
+        /** Render an icon next to the nickname in a user profile. */
+        renderNicknameIcon?: Equicord.NicknameIconFactory;
     }
 
     /** Values of equicord.commands.ApplicationCommandOptionType: SUB_COMMAND 1, STRING 3, INTEGER 4, BOOLEAN 5,
@@ -884,6 +886,19 @@ declare namespace Equicord {
         removeMessageAccessory(id: string): void;
     }
 
+    interface NicknameIconProps {
+        readonly userId: string;
+    }
+
+    type NicknameIcon = UiNode | readonly NicknameIcon[] | string | number | boolean | null | undefined;
+    type NicknameIconFactory = (props: NicknameIconProps) => NicknameIcon | Promise<NicknameIcon>;
+
+    interface NicknameIconRegistry extends UiSlotRegistry {
+        /** Higher priorities render first. The default is zero. */
+        addNicknameIcon(id: string, render: NicknameIconFactory, priority?: number): void;
+        removeNicknameIcon(id: string): boolean;
+    }
+
     interface AppNotice {
         readonly id: string;
         readonly owner: string;
@@ -1088,7 +1103,7 @@ declare const equicord: {
         readonly headerBar: Equicord.UiSlotRegistry;
         readonly memberList: Equicord.UiSlotRegistry;
         readonly serverList: Equicord.UiSlotRegistry;
-        readonly nicknameIcons: Equicord.UiSlotRegistry;
+        readonly nicknameIcons: Equicord.NicknameIconRegistry;
         readonly profileSections: Equicord.UiSlotRegistry;
         readonly modals: {
             alert(title: string | { title: string; body?: string; message?: string; }, body?: string): boolean;
