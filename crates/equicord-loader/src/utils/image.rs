@@ -353,9 +353,49 @@ impl LiteralFilter {
         if !(b' '..=b'~').contains(&a) || !(b' '..=b'~').contains(&b) || !(b' '..=b'~').contains(&c) {
             return None;
         }
+        Some(Self::gram_key(a, b, c))
+    }
+
+    fn gram_key(a: u8, b: u8, c: u8) -> usize {
         let shift = 32 - (LITERAL_FILTER_WORDS * 64).ilog2();
         let hash = u32::from_le_bytes([a, b, c, 0]).wrapping_mul(0x9e37_79b1);
-        Some((hash >> shift) as usize)
+        (hash >> shift) as usize
+    }
+
+    fn fill_grams(bytes: &[u8], grams: &mut [u64; LITERAL_FILTER_WORDS]) {
+        #[cfg(target_arch = "x86_64")]
+        let start = Self::fill_gram_blocks(bytes, grams);
+        #[cfg(not(target_arch = "x86_64"))]
+        let start = 0;
+        for key in bytes[start..].windows(3).filter_map(Self::gram) {
+            grams[key / 64] |= 1u64 << (key % 64);
+        }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    fn fill_gram_blocks(bytes: &[u8], grams: &mut [u64; LITERAL_FILTER_WORDS]) -> usize {
+        use std::arch::x86_64::{_mm_and_si128, _mm_cmpgt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8};
+
+        let mut start = 0;
+        while start + 16 <= bytes.len() {
+            // SAFETY: x86-64 supports SSE2 and the loop leaves all sixteen bytes in bounds.
+            let printable = unsafe {
+                let input = _mm_loadu_si128(bytes.as_ptr().add(start).cast());
+                let lower = _mm_cmpgt_epi8(input, _mm_set1_epi8(31));
+                let upper = _mm_cmpgt_epi8(_mm_set1_epi8(127), input);
+                _mm_movemask_epi8(_mm_and_si128(lower, upper)) as u32
+            };
+            let mut triples = printable & (printable >> 1) & (printable >> 2);
+            while triples != 0 {
+                let at = start + triples.trailing_zeros() as usize;
+                let key = Self::gram_key(bytes[at], bytes[at + 1], bytes[at + 2]);
+                grams[key / 64] |= 1u64 << (key % 64);
+                triples &= triples - 1;
+            }
+            // The next load starts at the first possible gram crossing this load's end.
+            start += 14;
+        }
+        start
     }
 
     fn build(base: usize, bytes: &[u8]) -> Self {
@@ -368,9 +408,7 @@ impl LiteralFilter {
                     grams: [0; LITERAL_FILTER_WORDS],
                     changed: false,
                 };
-                for key in bytes[start..end].windows(3).filter_map(Self::gram) {
-                    block.grams[key / 64] |= 1u64 << (key % 64);
-                }
+                Self::fill_grams(&bytes[start..end], &mut block.grams);
                 block
             })
             .collect();
@@ -2719,6 +2757,23 @@ mod tests {
         assert!(image.index.literal_filter.lock().unwrap().is_none());
         assert_eq!(image.find(new), [image.base + start]);
         assert!(image.index.literal_filter.lock().unwrap().is_none());
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[test]
+    fn vectorized_literal_grams_match_scalar_across_load_boundaries() {
+        use super::{LITERAL_FILTER_WORDS, LiteralFilter};
+        let bytes: Vec<_> = (0..=u8::MAX).flat_map(|byte| [byte, b'A', b'b', b'!']).collect();
+        for len in 0..=bytes.len() {
+            let mut vector = [0; LITERAL_FILTER_WORDS];
+            LiteralFilter::fill_grams(&bytes[..len], &mut vector);
+
+            let mut scalar = [0; LITERAL_FILTER_WORDS];
+            for key in bytes[..len].windows(3).filter_map(LiteralFilter::gram) {
+                scalar[key / 64] |= 1u64 << (key % 64);
+            }
+            assert_eq!(vector, scalar, "gram map for a {len}-byte slice");
+        }
     }
 
     const LEA: [u8; 3] = [0x48, 0x8D, 0x05];
