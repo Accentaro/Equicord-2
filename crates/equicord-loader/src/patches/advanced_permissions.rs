@@ -1,17 +1,16 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::ops::ControlFlow;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
-use iced_x86::{Mnemonic, OpKind, Register};
+use iced_x86::Register;
 
-use super::locate::{OUTSIDE_DIRECT_AND_SLOT_CALLS, functions_referencing, read_u32, x86_code};
+use super::locate::{OUTSIDE_DIRECT_AND_SLOT_CALLS, box_pool_click_field, box_pool_make_mut, functions_referencing};
 use crate::api::{SharedString, settings_model};
 use crate::components::gpui::locate::{Base, field_load};
 use crate::components::gpui::{self, Gpui};
 use crate::utils::arguments::forwards;
-use crate::utils::arm64::{self, Ins};
 use crate::utils::flow::{self, Value};
 use crate::utils::hook::Hook;
 use crate::utils::image::{Callees, Image};
@@ -188,76 +187,6 @@ fn box_size(image: &Image, function: usize) -> Option<usize> {
     .flatten()
 }
 
-fn locate_click(image: &Image) -> Result<(usize, usize), String> {
-    let make_mut = image
-        .functions_at_column(b"leyline/src/box_pool.rs", 47)
-        .into_iter()
-        .map(|(start, _)| (image.callers(start).len(), start))
-        .max()
-        .map(|(_, start)| start)
-        .ok_or("AdvancedPermissions: no box_pool.rs make_mut")?;
-    let mut fields: HashMap<usize, usize> = HashMap::new();
-    for site in image.callers(make_mut) {
-        let field = if image.arm64 {
-            let words: Vec<Ins> = (site..site + 0x60)
-                .step_by(4)
-                .filter_map(|pc| Some(arm64::decode(read_u32(image, pc)?, pc)))
-                .collect();
-            words[1..]
-                .iter()
-                .take(3)
-                .find_map(|ins| match *ins {
-                    Ins::Load {
-                        rn: 0,
-                        offset,
-                        size: 8,
-                        simd: false,
-                        ..
-                    } if offset > 0 => Some(offset as usize),
-                    _ => None,
-                })
-                .filter(|&field| {
-                    words.iter().any(|ins| {
-                        matches!(*ins, Ins::Store { offset, size: 8, simd: false, .. } if offset as usize == field + 8)
-                    })
-                })
-        } else {
-            let code = x86_code(image, site, site + 0x60);
-            code[1..]
-                .iter()
-                .take(4)
-                .find_map(|next| {
-                    (next.mnemonic() == Mnemonic::Mov
-                        && next.op1_kind() == OpKind::Memory
-                        && next.memory_base() == Register::RAX
-                        && next.memory_index() == Register::None
-                        && next.memory_displacement64() > 0)
-                        .then(|| next.memory_displacement64() as usize)
-                })
-                .filter(|&field| {
-                    code.windows(2).any(|pair| {
-                        pair[0].mnemonic() == Mnemonic::Lea
-                            && pair[0].is_ip_rel_memory_operand()
-                            && pair[1].mnemonic() == Mnemonic::Mov
-                            && pair[1].op0_kind() == OpKind::Memory
-                            && pair[1].op1_register() == pair[0].op0_register()
-                            && pair[1].memory_displacement64() as usize == field + 8
-                    })
-                })
-        };
-        if let Some(field) = field {
-            *fields.entry(field).or_default() += 1;
-        }
-    }
-    let mut counted: Vec<(usize, usize)> = fields.into_iter().map(|(field, count)| (count, field)).collect();
-    counted.sort_unstable();
-    match counted[..] {
-        [.., (second, _), (first, field)] if first > 2 * second => Ok((make_mut, field)),
-        [(first, field)] if first > 2 => Ok((make_mut, field)),
-        _ => Err(format!("AdvancedPermissions: click field unclear {counted:x?}")),
-    }
-}
-
 fn locate_adapter(image: &Image, message: &[u8]) -> Result<usize, String> {
     let downcast = unique(functions_referencing(image, message), "PermsMsg downcast")?;
     let callers: BTreeSet<usize> = image
@@ -322,14 +251,10 @@ pub fn locate(image: &Image) -> Result<Targets, String> {
         image,
         b"discord_desktop_channel_list_view::channel_permissions::PermsMsg",
     )?;
-    let make_mut = image
-        .functions_at_column(b"leyline/src/box_pool.rs", 47)
-        .into_iter()
-        .map(|(start, _)| (image.callers(start).len(), start))
-        .max()
-        .map(|(_, start)| start)
-        .ok_or("AdvancedPermissions: no box_pool.rs make_mut")?;
-    let click = locate_click(image).ok();
+    let (make_mut, callers) = box_pool_make_mut(image).ok_or("AdvancedPermissions: no box_pool.rs make_mut")?;
+    let click = box_pool_click_field(image, &callers)
+        .ok()
+        .map(|field| (make_mut, field));
     let drop_slow = unique(
         image
             .callees(make_mut, OUTSIDE_DIRECT_AND_SLOT_CALLS)
@@ -683,6 +608,7 @@ pub fn install(image: &Image) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::arm64;
 
     const ARM64_INSTRUCTION: usize = 4;
 

@@ -21,6 +21,8 @@ use crate::plugin_api::notifications::card;
 #[cfg(target_arch = "aarch64")]
 use crate::utils::arm64;
 use crate::utils::hook::Hook;
+#[cfg(windows)]
+use crate::utils::image::Bounded;
 use crate::utils::image::{Callees, Follow, Image, Own, X86Jumps, X86Rule};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,16 +295,21 @@ pub fn locate_theme_engine(image: &Image) -> Result<ThemeEngineTargets, String> 
     if !image.arm64 && theme_fns.len() != 1 {
         return Err(format!("ManaTheme getter not unique ({} matches)", theme_fns.len()));
     }
-    let (mana_theme_current, call_count) = theme_fns
-        .into_iter()
-        .map(|f| (f, image.call_refs(f).len()))
-        .max_by_key(|&(_, count)| count)
-        .ok_or_else(|| "ManaTheme::current not found".to_owned())?;
-    if image.arm64 && call_count < 100 {
-        return Err(format!(
-            "ManaTheme::current caller count unexpectedly low ({call_count})"
-        ));
-    }
+    let mana_theme_current = if cfg!(windows) && !image.arm64 {
+        theme_fns.first().copied().ok_or("ManaTheme::current not found")?
+    } else {
+        let (current, call_count) = theme_fns
+            .into_iter()
+            .map(|f| (f, image.call_refs(f).len()))
+            .max_by_key(|&(_, count)| count)
+            .ok_or_else(|| "ManaTheme::current not found".to_owned())?;
+        if image.arm64 && call_count < 100 {
+            return Err(format!(
+                "ManaTheme::current caller count unexpectedly low ({call_count})"
+            ));
+        }
+        current
+    };
 
     let (base_palette_for_theme, palette_mix, layout) = locate_palette_mix(image)?;
     Ok(ThemeEngineTargets {
@@ -337,24 +344,43 @@ fn getter_inlines_scopes(image: &Image, getter: usize) -> bool {
     has_stride && has_top_pop
 }
 
+fn choose_wrapper(image: &Image, wrappers: BTreeSet<usize>) -> Result<usize, String> {
+    const MIN_CALLERS: u32 = 1000;
+    #[cfg(windows)]
+    {
+        let mut qualified = wrappers
+            .iter()
+            .copied()
+            .filter(|&wrapper| matches!(image.callers_within(wrapper, MIN_CALLERS - 1), Bounded::Over));
+        if let Some(wrapper) = qualified.next()
+            && qualified.next().is_none()
+        {
+            return Ok(wrapper);
+        }
+    }
+    let (wrapper, callers) = wrappers
+        .into_iter()
+        .map(|wrapper| (wrapper, image.callers(wrapper).len()))
+        .max_by_key(|&(_, count)| count)
+        .ok_or("the ManaTheme getter has no callers")?;
+    if callers < MIN_CALLERS as usize {
+        return Err(format!("ManaTheme wrapper at {wrapper:#x} has only {callers} callers"));
+    }
+    Ok(wrapper)
+}
+
 // The wrapper is the getter caller with the most callers, and its first call is `try_global::<Scopes>`.
 fn locate_wrapper(image: &Image, getter: usize) -> Result<Option<(usize, usize)>, String> {
     if getter_inlines_scopes(image, getter) {
         return Ok(None);
     }
-    let (wrapper, callers) = image
+    let wrappers = image
         .callers(getter)
         .into_iter()
         .filter_map(|site| image.function_start(site))
         .filter(|&wrapper| !image.arm64 || image.function_bounds(wrapper).is_some_and(|(s, e)| e - s > 4))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|wrapper| (wrapper, image.callers(wrapper).len()))
-        .max_by_key(|&(_, count)| count)
-        .ok_or("the ManaTheme getter has no callers")?;
-    if callers < 1000 {
-        return Err(format!("ManaTheme wrapper at {wrapper:#x} has only {callers} callers"));
-    }
+        .collect();
+    let wrapper = choose_wrapper(image, wrappers)?;
     let (start, end) = image
         .function_bounds(wrapper)
         .ok_or_else(|| format!("no bounds for the ManaTheme wrapper at {wrapper:#x}"))?;
@@ -1629,6 +1655,23 @@ mod tests {
         pins.pin("palette_size", Size(targets.layout.palette_size));
         let (ms, me) = image.function_bounds(targets.palette_mix).expect("palette_mix bounds");
         assert!(me - ms >= 0x2000, "unexpected palette_mix size {:#x}", me - ms);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ranks_qualifying_wrappers_by_exact_count() {
+        let mut bytes = vec![0x90u8; 0x8000];
+        for (start, target, count) in [(0x1000, 0x100, 1002), (0x4000, 0x200, 1001)] {
+            for site in (start..).step_by(8).take(count) {
+                bytes[site] = 0xe8;
+                let displacement = target - site as i32 - 5;
+                bytes[site + 1..site + 5].copy_from_slice(&displacement.to_le_bytes());
+            }
+        }
+        let base = bytes.as_ptr() as usize;
+        let image = Image::new(base, bytes.len());
+        let wrappers = [base + 0x100, base + 0x200].into_iter().collect();
+        assert_eq!(choose_wrapper(&image, wrappers), Ok(base + 0x100));
     }
 
     #[test]
