@@ -37,6 +37,8 @@ pub struct Image {
     pub size: usize,
     mapped: Vec<(usize, usize)>,
     literals: Vec<(usize, usize)>,
+    #[cfg(windows)]
+    read_only_literals: Option<(usize, usize)>,
     code: Option<(usize, usize)>,
     unwind: Option<(usize, usize)>,
     pub arm64: bool,
@@ -50,6 +52,10 @@ struct Index {
     loads: Mutex<Option<Arc<Vec<u64>>>>,
     indirect: Mutex<Option<Arc<Vec<u64>>>>,
     functions: Mutex<Option<Arc<Vec<u32>>>>,
+    #[cfg(windows)]
+    location_columns: Mutex<Option<Arc<Vec<u64>>>>,
+    #[cfg(windows)]
+    pointer_slots: Mutex<Option<Arc<Vec<u64>>>>,
     answers: Mutex<Answers>,
 }
 
@@ -87,6 +93,7 @@ enum Query {
     CallersOver(u32, u32),
     LiteralSlice(Vec<u8>),
     ByteStore(u32),
+    PointerSlot(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,6 +358,8 @@ impl Image {
             size,
             mapped: vec![(0, size)],
             literals: vec![(0, size)],
+            #[cfg(windows)]
+            read_only_literals: None,
             code: None,
             unwind: None,
             arm64: false,
@@ -370,6 +379,8 @@ impl Image {
         let elf = whole.read(base, 4) == Some(&b"\x7fELF"[..]);
         let mut mapped = vec![(0, size)];
         let mut sections = Vec::new();
+        #[cfg(windows)]
+        let mut read_only_literals = None;
         let mut code = None;
         let mut unwind = None;
         let mut arm64 = false;
@@ -395,6 +406,8 @@ impl Image {
                 None => Err(Uncached::PeHeaderUnreadable),
             };
             const MEM_EXECUTE: usize = 0x2000_0000;
+            #[cfg(windows)]
+            const MEM_WRITE: usize = 0x8000_0000;
             const NEVER_LITERALS: [&[u8; 8]; 4] = [b".pdata\0\0", b".xdata\0\0", b".reloc\0\0", b".rsrc\0\0\0"];
             let table = pe + 0x18 + int(pe + 0x14, 2).unwrap_or(0);
             for header in (0..int(pe + 6, 2).unwrap_or(0)).map(|i| table + i * 40) {
@@ -409,6 +422,10 @@ impl Image {
                 let end = start.saturating_add(len).min(size);
                 if flags & MEM_EXECUTE == 0 && start < end && !NEVER_LITERALS.iter().any(|skip| name == &skip[..]) {
                     sections.push((start, end));
+                    #[cfg(windows)]
+                    if flags & MEM_WRITE == 0 && name == b".rdata\0\0" && build.is_ok() {
+                        read_only_literals = Some((start, end));
+                    }
                 }
             }
         } else if elf {
@@ -585,6 +602,8 @@ impl Image {
             size,
             mapped,
             literals,
+            #[cfg(windows)]
+            read_only_literals,
             code,
             unwind,
             arm64,
@@ -597,13 +616,22 @@ impl Image {
         image
     }
 
-    /// Drop cached scan tables (`calls`, `loads`, `functions`) to reclaim megabytes of RAM after startup.
+    /// Drop cached scan tables to reclaim megabytes of RAM after startup.
     /// The compact locate-answer cache remains intact so `snapshot()` can still persist answers.
     pub fn release_tables(&self) {
         *self.index.calls.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.index.loads.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.index.indirect.lock().unwrap_or_else(PoisonError::into_inner) = None;
         *self.index.functions.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        #[cfg(windows)]
+        {
+            *self
+                .index
+                .location_columns
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+            *self.index.pointer_slots.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        }
     }
 
     fn slices<'a>(&'a self, ranges: &'a [(usize, usize)]) -> impl Iterator<Item = (usize, &'a [u8])> {
@@ -717,6 +745,7 @@ impl Image {
                 9 => Query::File(bytes(&mut rest)?),
                 10 => Query::LiteralSlice(bytes(&mut rest)?),
                 11 => Query::ByteStore(int(&mut rest)?),
+                12 => Query::PointerSlot(int(&mut rest)?),
                 _ => return Err(MalformedAnswers),
             };
             let count = int(&mut rest)? as usize;
@@ -815,6 +844,10 @@ impl Image {
                     saved.push(11);
                     saved.extend(displacement.to_le_bytes());
                 }
+                Query::PointerSlot(target) => {
+                    saved.push(12);
+                    saved.extend(target.to_le_bytes());
+                }
             }
             saved.extend((answer.hits.len() as u32).to_le_bytes());
             saved.extend(answer.hits.iter().flat_map(|hit| hit.to_le_bytes()));
@@ -871,7 +904,7 @@ impl Image {
             Query::Column(..) | Query::File(_) => within(&self.literals, 24),
             Query::LiteralSlice(_) => within(&self.literals, 8),
             Query::Indirect(_) => within(&code, 6),
-            Query::CallsOver(..) | Query::CallersOver(..) => true,
+            Query::CallsOver(..) | Query::CallersOver(..) | Query::PointerSlot(_) => true,
         } {
             return false;
         }
@@ -881,6 +914,7 @@ impl Image {
             Query::Pointed(target, rest) => self.read(at, 8 + rest.len()).is_some_and(|bytes| {
                 bytes[..8] == (self.base + *target as usize).to_le_bytes() && bytes[8..] == rest[..]
             }),
+            Query::PointerSlot(target) => self.is_pointer_slot(at, self.base + *target as usize),
             Query::Lea(target) if self.arm64 => {
                 let want = self.base + *target as usize;
                 let word = |addr: usize| self.read(addr, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
@@ -1006,6 +1040,7 @@ impl Image {
             | Query::Indirect(_)
             | Query::CallsOver(..)
             | Query::CallersOver(..)
+            | Query::PointerSlot(_)
             | Query::ByteStore(_) => 0,
         };
         if self.build.is_err()
@@ -1475,10 +1510,64 @@ impl Image {
 
     #[allow(dead_code)]
     pub fn pointer_refs(&self, target: usize) -> Vec<usize> {
+        if self.build.is_ok()
+            && let Some(offset) = target.checked_sub(self.base).filter(|&offset| offset < self.size)
+        {
+            return self.answered(Query::PointerSlot(offset as u32), || self.search_pointer_slots(target));
+        }
         self.find(&target.to_le_bytes())
             .into_iter()
             .filter(|&at| self.is_pointer_slot(at, target))
             .collect()
+    }
+
+    fn search_pointer_slots(&self, target: usize) -> Vec<usize> {
+        let mut hits = Vec::new();
+        let needle = target.to_le_bytes();
+        for (base, haystack) in self.slices(&self.literals) {
+            #[cfg(windows)]
+            if self.is_read_only_literal_slice(base, haystack) {
+                let slots = self.pointer_slots(base, haystack);
+                let offset = (target - self.base) as u64;
+                let first = slots.partition_point(|&entry| entry >> 32 < offset);
+                let end = slots.partition_point(|&entry| entry >> 32 <= offset);
+                hits.extend(slots[first..end].iter().map(|&entry| self.base + entry as u32 as usize));
+                continue;
+            }
+            let align = base.next_multiple_of(8) - base;
+            let (words, _) = haystack.get(align..).unwrap_or_default().as_chunks::<8>();
+            hits.extend(
+                words
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, word)| (*word == needle).then_some(base + align + i * 8)),
+            );
+        }
+        hits.retain(|&at| self.is_pointer_slot(at, target));
+        hits
+    }
+
+    #[cfg(windows)]
+    fn pointer_slots(&self, base: usize, haystack: &[u8]) -> Arc<Vec<u64>> {
+        let mut slots = self.index.pointer_slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots
+            .get_or_insert_with(|| {
+                let align = base.next_multiple_of(8) - base;
+                let first = base + align - self.base;
+                let (words, _) = haystack.get(align..).unwrap_or_default().as_chunks::<8>();
+                let mut entries: Vec<u64> = words
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &word)| {
+                        let target = usize::from_le_bytes(word).wrapping_sub(self.base);
+                        (target < self.size).then_some((target as u64) << 32 | (first + i * 8) as u64)
+                    })
+                    .collect();
+                entries.sort_unstable();
+                entries.shrink_to_fit();
+                Arc::new(entries)
+            })
+            .clone()
     }
 
     pub fn literal_slice_refs(&self, text: &[u8]) -> Vec<usize> {
@@ -1516,6 +1605,19 @@ impl Image {
         let search = || {
             let mut out = Vec::new();
             for (base, haystack) in self.slices(&self.literals) {
+                #[cfg(windows)]
+                if self.is_read_only_literal_slice(base, haystack) {
+                    let columns = self.location_columns(base, haystack);
+                    let from = columns.partition_point(|&entry| entry >> 32 < col as u64);
+                    let to = columns.partition_point(|&entry| entry >> 32 <= col as u64);
+                    out.extend(
+                        columns[from..to]
+                            .iter()
+                            .map(|&entry| self.base + entry as u32 as usize)
+                            .filter(|&at| self.is_location(at, file, Some(col))),
+                    );
+                    continue;
+                }
                 let first = base.next_multiple_of(8) - base;
                 for offset in (first..haystack.len().saturating_sub(23)).step_by(8) {
                     if haystack[offset + 20..offset + 24] == col.to_le_bytes()
@@ -1531,6 +1633,43 @@ impl Image {
             return search();
         }
         self.answered(Query::Column(col, file.to_vec()), search)
+    }
+
+    #[cfg(windows)]
+    fn is_read_only_literal_slice(&self, base: usize, haystack: &[u8]) -> bool {
+        self.read_only_literals
+            .is_some_and(|(start, end)| self.base + start == base && end - start == haystack.len())
+    }
+
+    #[cfg(windows)]
+    fn location_columns(&self, base: usize, haystack: &[u8]) -> Arc<Vec<u64>> {
+        let mut columns = self
+            .index
+            .location_columns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        columns
+            .get_or_insert_with(|| {
+                let align = base.next_multiple_of(8) - base;
+                let first = base + align - self.base;
+                let (words, _) = haystack.get(align..).unwrap_or_default().as_chunks::<8>();
+                // Index possible Location records by column. The query still validates the actual path.
+                let mut entries: Vec<u64> = words
+                    .windows(3)
+                    .enumerate()
+                    .filter_map(|(i, words)| {
+                        let pointer = usize::from_le_bytes(words[0]).wrapping_sub(self.base);
+                        let len = usize::from_le_bytes(words[1]);
+                        let line_and_column = u64::from_le_bytes(words[2]);
+                        (pointer <= self.size && len <= self.size - pointer && line_and_column as u32 != 0)
+                            .then_some((line_and_column & 0xffff_ffff_0000_0000) | (first + i * 8) as u64)
+                    })
+                    .collect();
+                entries.sort_unstable();
+                entries.shrink_to_fit();
+                Arc::new(entries)
+            })
+            .clone()
     }
 
     pub fn locations_in_file(&self, file: &[u8]) -> Vec<usize> {
@@ -2405,6 +2544,45 @@ mod tests {
     }
 
     #[test]
+    fn pointer_and_byte_queries_keep_distinct_saved_answers() {
+        let fixture = || {
+            let mut memory = amd64_image(0x2100);
+            let base = memory.as_ptr() as usize;
+            memory[0x1100..0x1108].copy_from_slice(&(base + 0x2100).to_le_bytes());
+            memory[0x2221..0x2229].copy_from_slice(&(base + 0x2100).to_le_bytes());
+            memory
+        };
+        let mut original = fixture();
+        let image = loaded(&mut original);
+        let target = image.base + 0x2100;
+        assert_eq!(image.pointer_refs(target), [image.base + 0x2208]);
+        assert_eq!(
+            image.find(&target.to_le_bytes()),
+            [image.base + 0x2208, image.base + 0x2221]
+        );
+        let saved = image.snapshot().unwrap();
+        #[cfg(windows)]
+        assert!(image.index.pointer_slots.lock().unwrap().is_some());
+        image.release_tables();
+        assert_eq!(image.pointer_refs(target), [image.base + 0x2208]);
+        #[cfg(windows)]
+        assert!(image.index.pointer_slots.lock().unwrap().is_none());
+
+        let mut rebased = fixture();
+        let image = loaded(&mut rebased);
+        let target = image.base + 0x2100;
+        assert_eq!(image.restore(&saved), Ok(2));
+        assert_eq!(
+            image.find(&target.to_le_bytes()),
+            [image.base + 0x2208, image.base + 0x2221]
+        );
+        assert_eq!(image.pointer_refs(target), [image.base + 0x2208]);
+        assert_eq!(image.snapshot(), None);
+        #[cfg(windows)]
+        assert!(image.index.pointer_slots.lock().unwrap().is_none());
+    }
+
+    #[test]
     fn answers_nobody_asked_for_again_are_not_saved_again() {
         let mut first = amd64_image(0x2100);
         let image = loaded(&mut first);
@@ -2523,6 +2701,50 @@ mod tests {
         assert_eq!(image.restore(&saved), Ok(2));
         assert_eq!(image.locations_at_column(b"x.rs", 7), [image.base + 0x2640]);
         assert!(image.snapshot().is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn indexes_read_only_columns_and_scans_writable_records_live() {
+        let mut memory = amd64_image(0x2100);
+        memory.resize(0x4000, 0);
+        memory[0x86..0x88].copy_from_slice(&3u16.to_le_bytes());
+        memory[0xd0..0xd4].copy_from_slice(&0x4000u32.to_le_bytes());
+        memory[0x1d8..0x1e0].copy_from_slice(b".data\0\0\0");
+        memory[0x1e0..0x1e4].copy_from_slice(&0x1000u32.to_le_bytes());
+        memory[0x1e4..0x1e8].copy_from_slice(&0x3000u32.to_le_bytes());
+        memory[0x1fc..0x200].copy_from_slice(&0xc000_0040u32.to_le_bytes());
+
+        put_location(&mut memory, 0x2600);
+        put_location(&mut memory, 0x2640);
+        memory[0x2654..0x2658].copy_from_slice(&0u32.to_le_bytes());
+        put_location(&mut memory, 0x3600);
+        let image = loaded(&mut memory);
+
+        assert_eq!(
+            image.locations_at_column(b"src\\x.rs", 7),
+            [image.base + 0x2600, image.base + 0x3600]
+        );
+        assert_eq!(image.locations_at_column(b"x.rs", 0), [image.base + 0x2640]);
+        assert!(image.index.location_columns.lock().unwrap().is_some());
+
+        memory[0x3614..0x3618].copy_from_slice(&9u32.to_le_bytes());
+        assert_eq!(image.locations_at_column(b"x.rs", 9), [image.base + 0x3600]);
+        assert_eq!(image.locations_at_column(b"x.rs", 7), [image.base + 0x2600]);
+        let path = image.read_uint(image.base + 0x2600, 8).unwrap();
+        assert_eq!(
+            image.pointer_refs(path),
+            [image.base + 0x2600, image.base + 0x2640, image.base + 0x3600]
+        );
+        let replacement = image.base + 0x3000;
+        memory[0x3600..0x3608].copy_from_slice(&replacement.to_le_bytes());
+        assert_eq!(image.pointer_refs(replacement), [image.base + 0x3600]);
+        assert_eq!(image.pointer_refs(path), [image.base + 0x2600, image.base + 0x2640]);
+        image.release_tables();
+        assert!(image.index.location_columns.lock().unwrap().is_none());
+        assert!(image.index.pointer_slots.lock().unwrap().is_none());
+        assert_eq!(image.locations_at_column(b"x.rs", 0), [image.base + 0x2640]);
+        assert!(image.index.location_columns.lock().unwrap().is_none());
     }
 
     #[test]
