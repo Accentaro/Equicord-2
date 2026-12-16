@@ -494,6 +494,23 @@ fn bundled_plugins_cache_unused_migrations_and_execute_real_ones() {
 }
 
 #[test]
+fn disabled_plugin_metadata_probes_have_separate_contexts() {
+    let mut rig = Rig::new();
+    settings_model::set("plugins.FirstContext.enabled", false);
+    settings_model::set("plugins.SecondContext.enabled", false);
+    rig.load(
+        "FirstContext",
+        "globalThis.contextMarker = 123; equicord.definePlugin({});",
+    );
+    rig.load(
+        "SecondContext",
+        "equicord.storage.set('separate', typeof globalThis.contextMarker === 'undefined'); equicord.definePlugin({});",
+    );
+    assert_eq!(rig.storage("SecondContext")["separate"], true);
+    assert_eq!(rig.engine.active_count(), 0);
+}
+
+#[test]
 fn plugin_meta_is_read_again_only_when_its_own_code_changes() {
     let mut rig = Rig::new();
     rig.loaded.push("TestMeta".to_owned());
