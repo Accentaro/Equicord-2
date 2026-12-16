@@ -7,6 +7,22 @@ use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind};
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::sys;
 
+fn path_separator(byte: u8) -> bool {
+    byte == b'/' || byte == b'\\'
+}
+
+fn path_ends_with_file(path: &[u8], file: &[u8]) -> bool {
+    let Some(offset) = path.len().checked_sub(file.len()) else {
+        return false;
+    };
+    let (before, name) = path.split_at(offset);
+    before.last().is_none_or(|&byte| path_separator(byte))
+        && name
+            .iter()
+            .zip(file)
+            .all(|(&have, &want)| have == want || path_separator(have) && path_separator(want))
+}
+
 pub struct Image {
     pub base: usize,
     pub size: usize,
@@ -60,6 +76,7 @@ enum Query {
     Indirect(u32),
     CallsOver(u32, u32),
     CallersOver(u32, u32),
+    LiteralSlice(Vec<u8>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -688,6 +705,7 @@ impl Image {
                 7 => Query::CallsOver(int(&mut rest)?, int(&mut rest)?),
                 8 => Query::CallersOver(int(&mut rest)?, int(&mut rest)?),
                 9 => Query::File(bytes(&mut rest)?),
+                10 => Query::LiteralSlice(bytes(&mut rest)?),
                 _ => return Err(MalformedAnswers),
             };
             let count = int(&mut rest)? as usize;
@@ -778,6 +796,10 @@ impl Image {
                     saved.push(9);
                     put(&mut saved, file);
                 }
+                Query::LiteralSlice(text) => {
+                    saved.push(10);
+                    put(&mut saved, text);
+                }
             }
             saved.extend((answer.hits.len() as u32).to_le_bytes());
             saved.extend(answer.hits.iter().flat_map(|hit| hit.to_le_bytes()));
@@ -814,6 +836,7 @@ impl Image {
             Query::Lea(_) => within(&code, if self.arm64 { 4 } else { 7 }),
             Query::Call(_) => within(&code, if self.arm64 { 4 } else { 5 }),
             Query::Column(..) | Query::File(_) => within(&self.literals, 24),
+            Query::LiteralSlice(_) => within(&self.literals, 8),
             Query::Indirect(_) => within(&code, 6),
             Query::CallsOver(..) | Query::CallersOver(..) => true,
         } {
@@ -871,6 +894,7 @@ impl Image {
                 .is_some_and(|code| matches!(code[0], 0xE8 | 0xE9) && reaches(at + 5, &code[1..], *target)),
             Query::Column(col, file) => self.is_location(at, file, Some(*col)),
             Query::File(file) => self.is_location(at, file, None),
+            Query::LiteralSlice(text) => self.is_literal_slice(at, text),
             Query::Indirect(slot) => self.read(at, 6).is_some_and(|code| {
                 code[0] == 0xFF && matches!(code[1], 0x15 | 0x25) && reaches(at + 6, &code[2..], *slot)
             }),
@@ -893,6 +917,19 @@ impl Image {
             && self.literals.iter().any(|&literals| self.inside(literals, slot, 8))
             && !self.code.is_some_and(|code| self.inside(code, slot, 1))
             && self.read_uint(slot, 8) == Some(target)
+    }
+
+    fn is_literal_slice(&self, slot: usize, text: &[u8]) -> bool {
+        let Some(target) = self.read_uint(slot, 8) else {
+            return false;
+        };
+        self.read_uint(slot + 8, 8) == Some(text.len())
+            && self.is_pointer_slot(slot, target)
+            && self
+                .literals
+                .iter()
+                .any(|&range| self.inside(range, target, text.len()))
+            && self.read(target, text.len()) == Some(text)
     }
 
     fn slot_branch(&self, site: usize, branch: Branch) -> Option<usize> {
@@ -928,7 +965,8 @@ impl Image {
             | Query::Code(needle)
             | Query::Pointed(_, needle)
             | Query::Column(_, needle)
-            | Query::File(needle) => needle.len(),
+            | Query::File(needle)
+            | Query::LiteralSlice(needle) => needle.len(),
             Query::Lea(_) | Query::Call(_) | Query::Indirect(_) | Query::CallsOver(..) | Query::CallersOver(..) => 0,
         };
         if self.build.is_err()
@@ -1170,16 +1208,28 @@ impl Image {
             } else {
                 drop(guard);
                 let rva = |to: usize| to.checked_sub(self.base).filter(|&to| to < self.size);
-                let mut entries = 0;
-                self.scan(kind, |_, to| entries += usize::from(rva(to).is_some()));
-                let mut built = Vec::with_capacity(entries);
+                let mut built = if cfg!(windows) {
+                    Vec::new()
+                } else {
+                    let mut entries = 0;
+                    self.scan(kind, |_, to| entries += usize::from(rva(to).is_some()));
+                    Vec::with_capacity(entries)
+                };
                 self.scan(kind, |site, to| {
                     if let Some(to) = rva(to) {
+                        // Gradual growth keeps the spare capacity of large Windows tables small.
+                        const GROWTH_CHUNK: usize = 32 * 1024;
+                        if cfg!(windows) && built.len() == built.capacity() && built.capacity() >= GROWTH_CHUNK {
+                            built.reserve_exact((built.capacity() / 4).max(GROWTH_CHUNK));
+                        }
                         built.push((to as u64) << 32 | (site - self.base) as u64);
                     }
                 });
                 built.sort_unstable();
                 built.dedup();
+                if cfg!(windows) {
+                    built.shrink_to_fit();
+                }
                 let arc = Arc::new(built);
                 let mut guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
                 guard.get_or_insert_with(|| arc.clone()).clone()
@@ -1368,6 +1418,35 @@ impl Image {
             .collect()
     }
 
+    pub fn literal_slice_refs(&self, text: &[u8]) -> Vec<usize> {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        self.answered(Query::LiteralSlice(text.to_vec()), || {
+            let len = text.len().to_le_bytes();
+            let mut refs = Vec::new();
+            for (base, bytes) in self.slices(&self.literals) {
+                let start = base.next_multiple_of(8) - base;
+                let Some(words) = bytes.get(start..).map(|aligned| aligned.as_chunks::<8>().0) else {
+                    continue;
+                };
+                for (index, &size) in words.iter().skip(1).enumerate() {
+                    let slot = base + start + index * 8;
+                    if size == len && self.is_literal_slice(slot, text) {
+                        refs.push(slot);
+                    }
+                }
+                if let Some(last) = words.len().checked_sub(1) {
+                    let slot = base + start + last * 8;
+                    if self.is_literal_slice(slot, text) {
+                        refs.push(slot);
+                    }
+                }
+            }
+            refs
+        })
+    }
+
     // `core::panic::Location` structs whose file path ends with `file`.
     #[allow(dead_code)]
     pub fn locations_at_column(&self, file: &[u8], col: u32) -> Vec<usize> {
@@ -1393,15 +1472,21 @@ impl Image {
 
     pub fn locations_in_file(&self, file: &[u8]) -> Vec<usize> {
         let search = || {
-            let name = file
-                .rsplit(|&byte| byte == b'/' || byte == b'\\')
-                .next()
-                .unwrap_or(file);
+            let name = file.rsplit(|&byte| path_separator(byte)).next().unwrap_or(file);
             let finder = memchr::memmem::Finder::new(name);
             let mut ends: Vec<usize> = self
                 .segments()
-                .flat_map(|(base, bytes)| finder.find_iter(bytes).map(move |at| base + at + name.len()))
+                .flat_map(|(base, bytes)| {
+                    finder.find_iter(bytes).filter_map(move |at| {
+                        let end = at + name.len();
+                        let suffix = bytes.get(end.checked_sub(file.len())?..end)?;
+                        path_ends_with_file(suffix, file).then_some(base + end)
+                    })
+                })
                 .collect();
+            if ends.is_empty() {
+                return Vec::new();
+            }
             ends.sort_unstable();
             let mut out = Vec::new();
             for (base, haystack) in self.slices(&self.literals) {
@@ -1520,18 +1605,10 @@ impl Image {
             && self
                 .read_uint(at + 20, 4)
                 .is_some_and(|column| col.map_or(column != 0, |col| column == col as usize))
-            && int(at).zip(int(at + 8)).is_some_and(|(ptr, len)| {
-                let separator = |byte: u8| byte == b'/' || byte == b'\\';
-                let Some(path) = self.read(ptr, len).filter(|path| path.len() >= file.len()) else {
-                    return false;
-                };
-                let (before, name) = path.split_at(path.len() - file.len());
-                before.last().is_none_or(|&byte| separator(byte))
-                    && name
-                        .iter()
-                        .zip(file)
-                        .all(|(&have, &want)| have == want || separator(have) && separator(want))
-            })
+            && int(at)
+                .zip(int(at + 8))
+                .and_then(|(ptr, len)| self.read(ptr, len))
+                .is_some_and(|path| path_ends_with_file(path, file))
     }
 
     #[allow(dead_code)]
@@ -2185,6 +2262,28 @@ mod tests {
     const LEA: [u8; 3] = [0x48, 0x8D, 0x05];
 
     #[test]
+    fn literal_slices_check_both_the_pointer_and_length_when_reusing_saved_answers() {
+        let fixture = |first: usize, second: usize| {
+            let mut bytes = amd64_image(0x2100);
+            bytes[0x2210..0x2218].copy_from_slice(&first.to_le_bytes());
+            bytes[0x2500..0x250b].copy_from_slice(b"anchor-long");
+            let other = bytes.as_ptr() as usize + 0x2500;
+            bytes[0x2250..0x2258].copy_from_slice(&other.to_le_bytes());
+            bytes[0x2258..0x2260].copy_from_slice(&second.to_le_bytes());
+            bytes
+        };
+        let mut first = fixture(6, 11);
+        let image = loaded(&mut first);
+        assert_eq!(image.literal_slice_refs(b"anchor"), [image.base + 0x2208]);
+        let saved = image.snapshot().unwrap();
+
+        let mut changed = fixture(7, 6);
+        let image = loaded(&mut changed);
+        assert_eq!(image.restore(&saved), Ok(1));
+        assert_eq!(image.literal_slice_refs(b"anchor"), [image.base + 0x2250]);
+    }
+
+    #[test]
     fn saved_answers_are_reused_only_while_the_bytes_still_agree() {
         let mut first = amd64_image(0x2100);
         let image = loaded(&mut first);
@@ -2345,9 +2444,16 @@ mod tests {
         memory[0x2654..0x2658].copy_from_slice(&9u32.to_le_bytes());
         put_location(&mut memory, 0x2680);
         memory[0x2694..0x2698].copy_from_slice(&0u32.to_le_bytes());
+        put_location(&mut memory, 0x26c0);
+        memory[0x2480..0x2488].copy_from_slice(b"alt\\x.rs");
+        let other_path = memory.as_ptr() as usize + 0x2480;
+        memory[0x26c0..0x26c8].copy_from_slice(&other_path.to_le_bytes());
         let image = loaded(&mut memory);
         let both = [image.base + 0x2600, image.base + 0x2640];
-        assert_eq!(image.locations_in_file(b"x.rs"), both);
+        assert_eq!(
+            image.locations_in_file(b"x.rs"),
+            [image.base + 0x2600, image.base + 0x2640, image.base + 0x26c0]
+        );
         assert_eq!(image.locations_in_file(b"src\\x.rs"), both);
         assert!(image.locations_in_file(b"c/x.rs").is_empty());
         assert!(image.locations_in_file(b"y.rs").is_empty());
