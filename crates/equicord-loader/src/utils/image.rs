@@ -230,6 +230,13 @@ enum Reference {
     Indirect,
 }
 
+#[derive(Clone, Copy)]
+enum ReferenceLimit {
+    All,
+    First(usize),
+    Proof(usize),
+}
+
 struct Answer {
     hits: Vec<u32>,
     used: bool,
@@ -1458,10 +1465,20 @@ impl Image {
     }
 
     fn refs(&self, kind: Reference, target: usize) -> Vec<usize> {
-        self.refs_where(kind, target, usize::MAX, |_| true)
+        self.refs_where(kind, target, ReferenceLimit::All, |_| true)
     }
 
-    fn refs_where(&self, kind: Reference, target: usize, max: usize, keep: impl Fn(usize) -> bool) -> Vec<usize> {
+    fn refs_where(
+        &self,
+        kind: Reference,
+        target: usize,
+        limit: ReferenceLimit,
+        keep: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
+        let max = match limit {
+            ReferenceLimit::All => usize::MAX,
+            ReferenceLimit::First(max) | ReferenceLimit::Proof(max) => max,
+        };
         if self.code.is_none() {
             let mut out = Vec::new();
             self.scan(kind, |site, to| {
@@ -1519,11 +1536,32 @@ impl Image {
         };
         let from = table.partition_point(|&entry| entry >> 32 < rva as u64);
         let to = table.partition_point(|&entry| entry >> 32 <= rva as u64);
-        let sites = table[from..to].iter().map(|&entry| self.base + (entry as u32) as usize);
+        let entries = &table[from..to];
+        let address = |&entry: &u64| self.base + entry as u32 as usize;
         if to - from > max {
-            return sites.filter(|&site| keep(site)).take(max).collect();
+            if cfg!(windows) && matches!(limit, ReferenceLimit::Proof(_)) {
+                // A threshold proof can use any qualifying sites. Concentrating the witnesses
+                // keeps warm revalidation from touching as many code pages.
+                let mut pages: Vec<_> = entries.chunk_by(|a, b| *a as u32 / 4096 == *b as u32 / 4096).collect();
+                pages.sort_unstable_by_key(|page| (std::cmp::Reverse(page.len()), page[0]));
+                let mut proof: Vec<_> = pages
+                    .into_iter()
+                    .flatten()
+                    .map(address)
+                    .filter(|&site| keep(site))
+                    .take(max)
+                    .collect();
+                proof.sort_unstable();
+                return proof;
+            }
+            return entries
+                .iter()
+                .map(address)
+                .filter(|&site| keep(site))
+                .take(max)
+                .collect();
         }
-        let all: Vec<usize> = sites.collect();
+        let all: Vec<usize> = entries.iter().map(address).collect();
         self.remember(query, &all);
         all.into_iter().filter(|&site| keep(site)).collect()
     }
@@ -2238,13 +2276,13 @@ impl Image {
 
     pub fn call_refs_within(&self, target: usize, limit: u32) -> Bounded {
         self.bounded(Query::CallsOver, target, limit, |max| {
-            self.refs_where(Reference::Call, target, max, |_| true)
+            self.refs_where(Reference::Call, target, ReferenceLimit::Proof(max), |_| true)
         })
     }
 
     pub fn callers_within(&self, target: usize, limit: u32) -> Bounded {
         self.bounded(Query::CallersOver, target, limit, |max| {
-            let mut sites = self.refs_where(Reference::Call, target, max, |_| true);
+            let mut sites = self.refs_where(Reference::Call, target, ReferenceLimit::Proof(max), |_| true);
             let mut through_slots = self.slot_sites(target, Branch::Call, max - sites.len());
             through_slots.sort_unstable();
             sites.extend(through_slots);
@@ -2310,9 +2348,11 @@ impl Image {
             if left == 0 {
                 break;
             }
-            sites.extend(self.refs_where(Reference::Indirect, slot, left, |site| {
-                self.slot_branch(site, branch).is_some()
-            }));
+            sites.extend(
+                self.refs_where(Reference::Indirect, slot, ReferenceLimit::First(left), |site| {
+                    self.slot_branch(site, branch).is_some()
+                }),
+            );
         }
         sites
     }
@@ -3225,6 +3265,47 @@ mod tests {
         let answers = image.index.answers.lock().unwrap();
         assert!(!answers.known.contains_key(&Query::Call(0x2100)));
         assert_eq!(answers.known[&Query::CallsOver(0x2100, 1)].hits, [0x1100, 0x1200]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_large_direct_proof_prefers_fewer_code_pages() {
+        use super::{Bounded, Image, Query};
+        let mut memory = amd64_image(0x2100);
+        memory.resize(0x7000, 0);
+        memory[0x9c..0xa0].copy_from_slice(&0x4000u32.to_le_bytes());
+        memory[0xd0..0xd4].copy_from_slice(&0x7000u32.to_le_bytes());
+        memory[0x190..0x194].copy_from_slice(&0x4000u32.to_le_bytes());
+        memory[0x1bc..0x1c0].copy_from_slice(&0x5000u32.to_le_bytes());
+        for site in [0x1100, 0x2200, 0x3100, 0x3140, 0x3180] {
+            put_call(&mut memory, site);
+        }
+
+        let image = Image::loaded(memory.as_ptr() as usize, memory.len());
+        let target = image.base + 0x2100;
+        assert_eq!(image.call_refs_within(target, 2), Bounded::Over);
+        assert_eq!(image.callers_within(target, 2), Bounded::Over);
+        let answers = image.index.answers.lock().unwrap();
+        assert_eq!(
+            answers.known[&Query::CallsOver(0x2100, 2)].hits,
+            [0x3100, 0x3140, 0x3180]
+        );
+        assert_eq!(
+            answers.known[&Query::CallersOver(0x2100, 2)].hits,
+            [0x3100, 0x3140, 0x3180]
+        );
+        assert!(!answers.known.contains_key(&Query::Call(0x2100)));
+        assert!(answers.known.contains_key(&Query::PointerSlot(0x2100)));
+        drop(answers);
+        let saved = image.snapshot().unwrap();
+        drop(image);
+
+        let image = Image::loaded(memory.as_ptr() as usize, memory.len());
+        assert_eq!(image.restore(&saved), Ok(3));
+        assert_eq!(image.call_refs_within(target, 2), Bounded::Over);
+        assert_eq!(image.callers_within(target, 2), Bounded::Over);
+        assert!(image.index.calls.lock().unwrap().is_none());
+        assert!(image.index.indirect.lock().unwrap().is_none());
     }
 
     #[test]
