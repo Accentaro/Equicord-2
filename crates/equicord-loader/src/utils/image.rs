@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use iced_x86::{Code, Decoder, DecoderOptions, Instruction, Mnemonic, OpKind};
+use iced_x86::{Code, Decoder, DecoderOptions, Instruction, MemorySize, Mnemonic, OpKind, Register};
 
 use crate::utils::arm64::{self, Addressing, Ins};
 use crate::utils::sys;
@@ -21,6 +21,15 @@ fn path_ends_with_file(path: &[u8], file: &[u8]) -> bool {
             .iter()
             .zip(file)
             .all(|(&have, &want)| have == want || path_separator(have) && path_separator(want))
+}
+
+pub(crate) fn byte_store_ends_at(ins: &Instruction, hit: usize, displacement: usize) -> bool {
+    ins.mnemonic() == Mnemonic::Mov
+        && ins.op0_kind() == OpKind::Memory
+        && ins.memory_size() == MemorySize::UInt8
+        && !matches!(ins.memory_base(), Register::RBP | Register::RSP)
+        && ins.memory_displacement64() as usize == displacement
+        && ins.next_ip() as usize == hit + 4
 }
 
 pub struct Image {
@@ -77,6 +86,7 @@ enum Query {
     CallsOver(u32, u32),
     CallersOver(u32, u32),
     LiteralSlice(Vec<u8>),
+    ByteStore(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -706,6 +716,7 @@ impl Image {
                 8 => Query::CallersOver(int(&mut rest)?, int(&mut rest)?),
                 9 => Query::File(bytes(&mut rest)?),
                 10 => Query::LiteralSlice(bytes(&mut rest)?),
+                11 => Query::ByteStore(int(&mut rest)?),
                 _ => return Err(MalformedAnswers),
             };
             let count = int(&mut rest)? as usize;
@@ -800,6 +811,10 @@ impl Image {
                     saved.push(10);
                     put(&mut saved, text);
                 }
+                Query::ByteStore(displacement) => {
+                    saved.push(11);
+                    saved.extend(displacement.to_le_bytes());
+                }
             }
             saved.extend((answer.hits.len() as u32).to_le_bytes());
             saved.extend(answer.hits.iter().flat_map(|hit| hit.to_le_bytes()));
@@ -808,6 +823,23 @@ impl Image {
             answer.saved = answer.used;
         }
         Some(saved)
+    }
+
+    /// Revalidate the complete saved literal lookup without starting a scan on a cache miss.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub(crate) fn cached_literal_lea_refs(&self, saved: &[u8], needle: &[u8]) -> Option<Vec<usize>> {
+        self.restore(saved).ok()?;
+        let hits = (|| {
+            let literals = self.recall(&Query::Find(needle.to_vec()))?;
+            let mut sites = Vec::new();
+            for literal in literals {
+                sites.extend(self.recall(&Query::Lea((literal - self.base) as u32))?);
+            }
+            Some(sites)
+        })();
+        // The media lookup owns this temporary image and performs an ordinary scan if these answers fail.
+        *self.index.answers.lock().unwrap_or_else(PoisonError::into_inner) = Answers::default();
+        hits
     }
 
     pub fn unsaved(&self) {
@@ -833,6 +865,7 @@ impl Image {
             Query::Find(needle) => within(&self.literals, needle.len()),
             Query::Pointed(_, rest) => within(&self.literals, 8 + rest.len()),
             Query::Code(needle) => within(&code, needle.len()),
+            Query::ByteStore(_) => within(&code, 4),
             Query::Lea(_) => within(&code, if self.arm64 { 4 } else { 7 }),
             Query::Call(_) => within(&code, if self.arm64 { 4 } else { 5 }),
             Query::Column(..) | Query::File(_) => within(&self.literals, 24),
@@ -844,6 +877,7 @@ impl Image {
         }
         match query {
             Query::Find(needle) | Query::Code(needle) => self.read(at, needle.len()) == Some(&needle[..]),
+            Query::ByteStore(displacement) => self.has_byte_store(at, *displacement),
             Query::Pointed(target, rest) => self.read(at, 8 + rest.len()).is_some_and(|bytes| {
                 bytes[..8] == (self.base + *target as usize).to_le_bytes() && bytes[8..] == rest[..]
             }),
@@ -967,7 +1001,12 @@ impl Image {
             | Query::Column(_, needle)
             | Query::File(needle)
             | Query::LiteralSlice(needle) => needle.len(),
-            Query::Lea(_) | Query::Call(_) | Query::Indirect(_) | Query::CallsOver(..) | Query::CallersOver(..) => 0,
+            Query::Lea(_)
+            | Query::Call(_)
+            | Query::Indirect(_)
+            | Query::CallsOver(..)
+            | Query::CallersOver(..)
+            | Query::ByteStore(_) => 0,
         };
         if self.build.is_err()
             || hits.len() > ANSWER_HITS_MAX
@@ -1029,6 +1068,30 @@ impl Image {
             code.search(needle)
         } else {
             self.answered(Query::Code(needle.to_vec()), || code.search(needle))
+        })
+    }
+
+    /// Find x86 byte-store displacements, retaining only sites that decode as stores.
+    pub(crate) fn byte_store_offsets(&self, displacement: usize) -> Option<Vec<usize>> {
+        let operand = (displacement as u32).to_le_bytes();
+        let Ok(displacement) = u32::try_from(displacement) else {
+            return self.find_code(&operand);
+        };
+        let code = self.code()?;
+        Some(self.answered(Query::ByteStore(displacement), || {
+            let mut sites = code.search(&operand);
+            sites.retain(|&hit| self.has_byte_store(hit, displacement));
+            sites
+        }))
+    }
+
+    fn has_byte_store(&self, hit: usize, displacement: u32) -> bool {
+        [2, 3].into_iter().any(|len| {
+            let store = hit.wrapping_sub(len);
+            self.read(store, 0x30).is_some_and(|code| {
+                let ins = Decoder::with_ip(64, code, store as u64, DecoderOptions::NONE).decode();
+                byte_store_ends_at(&ins, hit, displacement as usize)
+            })
         })
     }
 
@@ -2260,6 +2323,32 @@ mod tests {
     }
 
     const LEA: [u8; 3] = [0x48, 0x8D, 0x05];
+
+    #[test]
+    fn byte_store_cache_excludes_raw_matches_and_revalidates_the_instruction() {
+        let offset = 0x2c0usize;
+        let operand = (offset as u32).to_le_bytes();
+        let make_image = |store: usize| {
+            let mut memory = amd64_image(0x2100);
+            memory[0x1100..0x1104].copy_from_slice(&operand);
+            memory[0x1140..0x1143].copy_from_slice(&[0x88, 0x8c, 0x24]);
+            memory[0x1143..0x1147].copy_from_slice(&operand);
+            memory[store..store + 2].copy_from_slice(&[0x88, 0x88]);
+            memory[store + 2..store + 6].copy_from_slice(&operand);
+            memory
+        };
+        let mut first = make_image(0x1180);
+        let image = loaded(&mut first);
+        assert_eq!(image.byte_store_offsets(offset), Some(vec![image.base + 0x1182]));
+        let saved = image.snapshot().unwrap();
+
+        let mut moved = make_image(0x1200);
+        moved[0x1180..0x1182].copy_from_slice(&[0x8a, 0x88]);
+        moved[0x1182..0x1186].copy_from_slice(&operand);
+        let image = loaded(&mut moved);
+        assert_eq!(image.restore(&saved), Ok(1));
+        assert_eq!(image.byte_store_offsets(offset), Some(vec![image.base + 0x1202]));
+    }
 
     #[test]
     fn literal_slices_check_both_the_pointer_and_length_when_reusing_saved_answers() {

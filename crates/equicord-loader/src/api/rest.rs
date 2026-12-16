@@ -3751,6 +3751,9 @@ mod native {
                     let res = resolve_external(&image, native.box_drop);
                     image.release_tables();
                     crate::utils::sys::release_memory_pressure();
+                    if res.is_ok() {
+                        crate::save_delayed_answers(image);
+                    }
                     res
                 });
             if let Err(err) = &external {
