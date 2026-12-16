@@ -1951,19 +1951,36 @@ impl Image {
             }
             ends.sort_unstable();
             let mut out = Vec::new();
+            let location = |at, words: &[[u8; 8]]| {
+                let end = usize::from_le_bytes(words[0]).wrapping_add(usize::from_le_bytes(words[1]));
+                (ends.binary_search(&end).is_ok() && self.is_location(at, file, None)).then_some(at)
+            };
             for (base, haystack) in self.slices(&self.literals) {
                 let first = base.next_multiple_of(8) - base;
                 let Some(words) = haystack.get(first..).map(|aligned| aligned.as_chunks::<8>().0) else {
                     continue;
                 };
-                for (at, pair) in words.windows(3).enumerate() {
-                    let end = usize::from_le_bytes(pair[0]).wrapping_add(usize::from_le_bytes(pair[1]));
-                    let at = base + first + at * 8;
-                    if ends.binary_search(&end).is_ok() && self.is_location(at, file, None) {
-                        out.push(at);
-                    }
+                #[cfg(windows)]
+                if self.is_read_only_literal_slice(base, haystack) {
+                    let columns = self.location_columns(base, haystack);
+                    // Whole-file queries accept any nonzero column.
+                    let first_nonzero = columns.partition_point(|&entry| entry >> 32 == 0);
+                    out.extend(columns[first_nonzero..].iter().filter_map(|&entry| {
+                        let at = self.base + entry as u32 as usize;
+                        let word = (at - base - first) / 8;
+                        location(at, &words[word..])
+                    }));
+                    continue;
                 }
+                out.extend(
+                    words
+                        .windows(3)
+                        .enumerate()
+                        .filter_map(|(i, words)| location(base + first + i * 8, words)),
+                );
             }
+            #[cfg(windows)]
+            out.sort_unstable();
             out
         };
         if self.build.is_err() {
@@ -3051,10 +3068,17 @@ mod tests {
             image.pointer_refs(path),
             [image.base + 0x2600, image.base + 0x2640, image.base + 0x3600]
         );
-        let replacement = image.base + 0x3000;
+        assert_eq!(
+            image.locations_in_file(b"src/x.rs"),
+            [image.base + 0x2600, image.base + 0x3600]
+        );
+        let replacement = image.base + 0x3680;
+        memory[0x3680..0x3688].copy_from_slice(b"alt/x.rs");
         memory[0x3600..0x3608].copy_from_slice(&replacement.to_le_bytes());
         assert_eq!(image.pointer_refs(replacement), [image.base + 0x3600]);
         assert_eq!(image.pointer_refs(path), [image.base + 0x2600, image.base + 0x2640]);
+        assert_eq!(image.locations_in_file(b"alt/x.rs"), [image.base + 0x3600]);
+        assert_eq!(image.locations_in_file(b"src/x.rs"), [image.base + 0x2600]);
         image.release_tables();
         assert!(image.index.location_columns.lock().unwrap().is_none());
         assert!(image.index.pointer_slots.lock().unwrap().is_none());
