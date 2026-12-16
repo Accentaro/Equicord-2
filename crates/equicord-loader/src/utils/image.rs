@@ -39,6 +39,8 @@ pub struct Image {
     literals: Vec<(usize, usize)>,
     #[cfg(windows)]
     read_only_literals: Option<(usize, usize)>,
+    #[cfg(windows)]
+    filter_host_literals: bool,
     code: Option<(usize, usize)>,
     unwind: Option<(usize, usize)>,
     pub arm64: bool,
@@ -56,6 +58,8 @@ struct Index {
     location_columns: Mutex<Option<Arc<Vec<u64>>>>,
     #[cfg(windows)]
     pointer_slots: Mutex<Option<Arc<Vec<u64>>>>,
+    #[cfg(windows)]
+    literal_filter: Mutex<Option<LiteralFilter>>,
     answers: Mutex<Answers>,
 }
 
@@ -315,6 +319,135 @@ pub fn little_endian(bytes: &[u8], at: usize, len: usize) -> Option<usize> {
 
 static INDEXES: Mutex<Vec<(usize, usize, Weak<Index>)>> = Mutex::new(Vec::new());
 
+#[cfg(windows)]
+const LITERAL_BLOCK_BYTES: usize = 64 * 1024;
+#[cfg(windows)]
+const LITERAL_PREFIX_BYTES: usize = 64;
+#[cfg(windows)]
+const LITERAL_FILTER_WORDS: usize = 64;
+
+#[cfg(windows)]
+struct LiteralBlock {
+    grams: [u64; LITERAL_FILTER_WORDS],
+    changed: bool,
+}
+
+#[cfg(windows)]
+struct LiteralFilter {
+    base: usize,
+    len: usize,
+    blocks: Vec<LiteralBlock>,
+}
+
+#[cfg(windows)]
+impl LiteralFilter {
+    fn gram(bytes: &[u8]) -> Option<usize> {
+        let [a, b, c] = *bytes.first_chunk::<3>()?;
+        if !(b' '..=b'~').contains(&a) || !(b' '..=b'~').contains(&b) || !(b' '..=b'~').contains(&c) {
+            return None;
+        }
+        let shift = 32 - (LITERAL_FILTER_WORDS * 64).ilog2();
+        let hash = u32::from_le_bytes([a, b, c, 0]).wrapping_mul(0x9e37_79b1);
+        Some((hash >> shift) as usize)
+    }
+
+    fn build(base: usize, bytes: &[u8]) -> Self {
+        let blocks = (0..bytes.len())
+            .step_by(LITERAL_BLOCK_BYTES)
+            .map(|start| {
+                // Prefix grams for matches starting at the end of this block can extend into the next one.
+                let end = (start + LITERAL_BLOCK_BYTES + LITERAL_PREFIX_BYTES).min(bytes.len());
+                let mut block = LiteralBlock {
+                    grams: [0; LITERAL_FILTER_WORDS],
+                    changed: false,
+                };
+                for key in bytes[start..end].windows(3).filter_map(Self::gram) {
+                    block.grams[key / 64] |= 1u64 << (key % 64);
+                }
+                block
+            })
+            .collect();
+        Self {
+            base,
+            len: bytes.len(),
+            blocks,
+        }
+    }
+
+    fn invalidate(&mut self, addr: usize, end: usize) {
+        let from = addr.max(self.base);
+        let end = end.min(self.base + self.len);
+        if from < end {
+            let first = (from - self.base).saturating_sub(LITERAL_PREFIX_BYTES) / LITERAL_BLOCK_BYTES;
+            let last = (end - self.base - 1) / LITERAL_BLOCK_BYTES;
+            for block in &mut self.blocks[first..=last] {
+                block.changed = true;
+            }
+        }
+    }
+
+    fn search(
+        &self,
+        data: &[u8],
+        finder: &memchr::memmem::Finder<'_>,
+        needle_len: usize,
+        keys: &[usize],
+        out: &mut Vec<usize>,
+    ) {
+        for (i, block) in self.blocks.iter().enumerate() {
+            if !block.changed
+                && keys
+                    .iter()
+                    .any(|&key| block.grams[key / 64] & (1u64 << (key % 64)) == 0)
+            {
+                continue;
+            }
+            let start = i * LITERAL_BLOCK_BYTES;
+            let len = LITERAL_BLOCK_BYTES.min(data.len() - start);
+            let end = (start + len + needle_len - 1).min(data.len());
+            find_in_slice(finder, self.base + start, &data[start..end], len, out);
+        }
+    }
+}
+
+#[cfg(windows)]
+static LITERAL_WRITES: Mutex<()> = Mutex::new(());
+
+#[cfg(windows)]
+pub(super) fn with_literal_write(addr: usize, len: usize, write: impl FnOnce()) {
+    // A filter built after a write begins must see the bytes after the write completes.
+    let _writes = LITERAL_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+    let indexes = INDEXES.lock().unwrap_or_else(PoisonError::into_inner);
+    let end = addr.saturating_add(len);
+    for (base, size, index) in indexes.iter() {
+        if *base < end
+            && addr < base.saturating_add(*size)
+            && let Some(index) = index.upgrade()
+            && let Some(filter) = index
+                .literal_filter
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+        {
+            filter.invalidate(addr, end);
+        }
+    }
+    drop(indexes);
+    write();
+}
+
+fn find_in_slice(finder: &memchr::memmem::Finder<'_>, base: usize, data: &[u8], starts: usize, out: &mut Vec<usize>) {
+    let mut offset = 0;
+    while let Some(found) = finder.find(&data[offset..]) {
+        let at = offset + found;
+        if at >= starts {
+            break;
+        }
+        out.push(base + at);
+        offset = at + 1;
+    }
+}
+
 fn arm64_kills_adrp_reg(word: u32, ins: Ins, rd: u8) -> bool {
     let reads = matches!(
         ins,
@@ -360,6 +493,8 @@ impl Image {
             literals: vec![(0, size)],
             #[cfg(windows)]
             read_only_literals: None,
+            #[cfg(windows)]
+            filter_host_literals: false,
             code: None,
             unwind: None,
             arm64: false,
@@ -369,7 +504,14 @@ impl Image {
     }
 
     pub fn host() -> Option<Image> {
-        sys::host_image().map(|(base, size)| Image::loaded(base, size))
+        let (base, size) = sys::host_image()?;
+        let image = Image::loaded(base, size);
+        #[cfg(windows)]
+        let image = Image {
+            filter_host_literals: true,
+            ..image
+        };
+        Some(image)
     }
 
     // `base` must start a loaded module whose headers are mapped.
@@ -604,6 +746,8 @@ impl Image {
             literals,
             #[cfg(windows)]
             read_only_literals,
+            #[cfg(windows)]
+            filter_host_literals: false,
             code,
             unwind,
             arm64,
@@ -631,6 +775,7 @@ impl Image {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner) = None;
             *self.index.pointer_slots.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            *self.index.literal_filter.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 
@@ -1137,14 +1282,53 @@ impl Image {
         }
         let finder = memchr::memmem::Finder::new(needle);
         for (base, haystack) in self.slices(&self.literals) {
-            let mut start = 0;
-            while let Some(offset) = finder.find(&haystack[start..]) {
-                let offset = start + offset;
-                out.push(base + offset);
-                start = offset + 1;
+            #[cfg(windows)]
+            if self.filter_host_literals
+                && self.is_read_only_literal_slice(base, haystack)
+                && self.search_filtered_literals(base, haystack, needle, &finder, &mut out)
+            {
+                continue;
             }
+            find_in_slice(&finder, base, haystack, haystack.len(), &mut out);
         }
         out
+    }
+
+    #[cfg(windows)]
+    fn search_filtered_literals(
+        &self,
+        base: usize,
+        data: &[u8],
+        needle: &[u8],
+        finder: &memchr::memmem::Finder<'_>,
+        out: &mut Vec<usize>,
+    ) -> bool {
+        let mut keys: Vec<_> = needle[..needle.len().min(LITERAL_PREFIX_BYTES)]
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter_map(|bytes| LiteralFilter::gram(bytes))
+            .collect();
+        if keys.is_empty() {
+            return false;
+        }
+        keys.sort_unstable();
+        keys.dedup();
+
+        let stored = self.index.literal_filter.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(filter) = stored.as_ref() {
+            filter.search(data, finder, needle.len(), &keys, out);
+        } else {
+            drop(stored);
+            let _writes = LITERAL_WRITES.lock().unwrap_or_else(PoisonError::into_inner);
+            self.index
+                .literal_filter
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get_or_insert_with(|| LiteralFilter::build(base, data))
+                .search(data, finder, needle.len(), &keys, out);
+        }
+        true
     }
 
     // A false in `mask` makes that position a wildcard.
@@ -2459,6 +2643,42 @@ mod tests {
         let base = memory.as_ptr() as usize;
         memory[0x2208..0x2210].copy_from_slice(&(base + 0x2100).to_le_bytes());
         super::Image::loaded(base, memory.len())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn literal_filter_preserves_boundary_matches_and_reads_modified_blocks() {
+        let mut memory = amd64_image(0x2100);
+        let first = 0x2000;
+        let edge = first + super::LITERAL_BLOCK_BYTES;
+        let size = edge + super::LITERAL_BLOCK_BYTES + 0x1000;
+        memory.resize(size, 0);
+        memory[0xd0..0xd4].copy_from_slice(&(size as u32).to_le_bytes());
+        memory[0x1b8..0x1bc].copy_from_slice(&((size - first) as u32).to_le_bytes());
+        let anchor = b"visible native anchor";
+        let old = b"AbcTestSeven";
+        let new = b"AbcTweakFour";
+        let start = edge - 4;
+        memory[0x2500..0x2500 + anchor.len()].copy_from_slice(anchor);
+        memory[start..start + old.len()].copy_from_slice(old);
+        memory[edge + 0x80..edge + 0x84].copy_from_slice(&[0, 0x81, 0xff, 0xff]);
+        let mut image = loaded(&mut memory);
+        image.filter_host_literals = true;
+
+        assert_eq!(image.find(anchor), [image.base + 0x2500]);
+        assert!(image.index.literal_filter.lock().unwrap().is_some());
+        assert_eq!(image.find(old), [image.base + start]);
+        assert_eq!(image.find(&[0x81, 0xff, 0xff]), [image.base + edge + 0x81]);
+        super::with_literal_write(image.base + edge, new.len() - 4, || {
+            memory[edge..start + old.len()].copy_from_slice(&new[4..]);
+        });
+        assert!(image.find(old).is_empty());
+        assert_eq!(image.find(new), [image.base + start]);
+
+        image.release_tables();
+        assert!(image.index.literal_filter.lock().unwrap().is_none());
+        assert_eq!(image.find(new), [image.base + start]);
+        assert!(image.index.literal_filter.lock().unwrap().is_none());
     }
 
     const LEA: [u8; 3] = [0x48, 0x8D, 0x05];
